@@ -147,6 +147,57 @@
   color: #65758c;
 }
 
+.accountTypes {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.accountTypes legend {
+  margin-bottom: 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.accountOptions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.accountOption {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid #dce3ef;
+  border-radius: 0.75rem;
+  background: #fff;
+  cursor: pointer;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.accountOption input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--blue);
+}
+
+.accountOption:has(input:checked) {
+  border-color: var(--blue);
+  background: #eaf1ff;
+  color: var(--blue);
+}
+
+.accountOption:has(input:focus-visible) {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+}
+
 .hint {
   margin: 0;
   color: var(--muted);

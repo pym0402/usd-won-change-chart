@@ -1,11 +1,17 @@
 import { NextResponse } from 'next/server'
+import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import bcrypt from 'bcryptjs'
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json()
-    const { email, password, name }: { email?: unknown; password?: unknown; name?: unknown } = body
+    const body = await request.json().catch(() => null)
+    const { email, password, name, role = 'CUSTOMER' }: {
+      email?: unknown
+      password?: unknown
+      name?: unknown
+      role?: unknown
+    } = body ?? {}
 
     if (typeof email !== 'string' || !email || typeof password !== 'string' || !password) {
       return NextResponse.json(
@@ -16,6 +22,10 @@ export async function POST(request: Request) {
 
     if (!/^[^\s@]+@[^\s@]+$/.test(email) || (name != null && typeof name !== 'string')) {
       return NextResponse.json({ error: '이메일 또는 이름 형식이 올바르지 않습니다.' }, { status: 400 })
+    }
+
+    if (role !== 'CUSTOMER' && role !== 'MERCHANT') {
+      return NextResponse.json({ error: '가입 유형은 고객 또는 가맹점만 선택할 수 있습니다.' }, { status: 400 })
     }
 
     // 이메일 중복 확인
@@ -33,36 +43,17 @@ export async function POST(request: Request) {
     // 비밀번호 해싱
     const hashedPassword = await bcrypt.hash(password, 12)
 
-    // 사용자 생성
-    const user = await prisma.user.create({
-      data: {
-        email,
-        password: hashedPassword,
-        name: name || null,
-      }
-    })
-
-    // 기본 CUSTOMER 역할 할당
-    const customerRole = await prisma.role.findUnique({
-      where: { name: 'CUSTOMER' }
-    })
-
-    if (customerRole) {
-      await prisma.userRole.create({
+    const user = await prisma.$transaction(async (tx) => {
+      await tx.role.createMany({ data: { name: role }, skipDuplicates: true })
+      return tx.user.create({
         data: {
-          userId: user.id,
-          roleId: customerRole.id
-        }
+          email,
+          password: hashedPassword,
+          name: name || null,
+          roles: { create: { role: { connect: { name: role } } } },
+          wallet: { create: { balance: 0, currency: 'KRW' } },
+        },
       })
-    }
-
-    // 지갑 생성
-    await prisma.wallet.create({
-      data: {
-        userId: user.id,
-        balance: 0,
-        currency: 'KRW'
-      }
     })
 
     return NextResponse.json(
@@ -77,6 +68,11 @@ export async function POST(request: Request) {
       { status: 201 }
     )
   } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002' &&
+        Array.isArray(error.meta?.target) && error.meta.target.includes('email')) {
+      return NextResponse.json({ error: '이미 존재하는 이메일입니다.' }, { status: 400 })
+    }
     console.error('Registration error:', error)
     return NextResponse.json(
       { error: '회원가입 중 오류가 발생했습니다.' },

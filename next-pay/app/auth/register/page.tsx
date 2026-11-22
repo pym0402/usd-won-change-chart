@@ -6,8 +6,16 @@ import Link from 'next/link'
 import { AuthFrame, AuthSuccess } from '../auth-frame'
 import styles from '../auth.module.css'
 
+const accountTypes = {
+  CUSTOMER: { label: '고객 (일반 회원)', description: '포인트 충전, 간편결제, 송금을 이용할 수 있어요.' },
+  MERCHANT: { label: '가맹점 (사업자 회원)', description: '가입 후 가맹점 포털에서 입점을 신청하고, 승인되면 매출과 정산을 관리할 수 있어요.' },
+}
+
+const signupRoles = ['CUSTOMER', 'MERCHANT'] as const
+
 export default function RegisterPage() {
   const router = useRouter()
+  const [role, setRole] = useState<(typeof signupRoles)[number]>('CUSTOMER')
   const [formData, setFormData] = useState({
     email: '',
     password: '',
@@ -51,7 +59,8 @@ export default function RegisterPage() {
         body: JSON.stringify({
           email: formData.email,
           password: formData.password,
-          name: formData.name
+          name: formData.name,
+          role
         })
       })
 
@@ -78,10 +87,30 @@ export default function RegisterPage() {
     <>
       <AuthFrame
         title="회원가입"
-        description="계정을 만들고 포인트 충전과 간편결제를 시작하세요."
+        description="가입 유형을 선택하고 Next Pay를 시작하세요."
       >
         <form className={styles.form} onSubmit={handleSubmit}>
           {error && <p role="alert" className={styles.error}>{error}</p>}
+          <fieldset className={styles.accountTypes} aria-describedby="account-type-description">
+            <legend>가입 유형</legend>
+            <div className={styles.accountOptions}>
+              {signupRoles.map((value) => (
+                <label key={value} className={styles.accountOption}>
+                  <input
+                    type="radio"
+                    name="role"
+                    value={value}
+                    checked={role === value}
+                    onChange={() => setRole(value)}
+                  />
+                  {accountTypes[value].label}
+                </label>
+              ))}
+            </div>
+            <p id="account-type-description" className={styles.hint} aria-live="polite">
+              {accountTypes[role].description}
+            </p>
+          </fieldset>
           <div className={styles.field}>
             <label htmlFor="name">이름</label>
             <input
