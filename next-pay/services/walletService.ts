@@ -223,6 +223,21 @@ export const walletService = {
    * 트랜잭션: 차변(REVENUE) + 대변(POINTS)
    */
   async earnPoints(userId: string, amount: number, description?: string, referenceId?: string, transaction?: Prisma.TransactionClient) {
+    return this.creditPoints(userId, amount, description, referenceId, TransactionType.EARN, transaction)
+  },
+
+  async refundPaymentPoints(userId: string, amount: number, paymentId: string, transaction: Prisma.TransactionClient) {
+    return this.creditPoints(userId, amount, '결제 취소·실패로 인한 포인트 반환', paymentId, TransactionType.REFUND, transaction)
+  },
+
+  async creditPoints(
+    userId: string,
+    amount: number,
+    description: string | undefined,
+    referenceId: string | undefined,
+    type: typeof TransactionType.EARN | typeof TransactionType.REFUND,
+    transaction?: Prisma.TransactionClient,
+  ) {
     if (amount <= 0) {
       throw new Error('적립 금액은 0보다 커야 합니다.')
     }
@@ -255,7 +270,7 @@ export const walletService = {
       const pointTransaction = await tx.pointTransaction.create({
         data: {
           walletId: wallet.id,
-          type: TransactionType.EARN,
+          type,
           amount,
           balanceAfter: updatedWallet.balance,
           description: description || '포인트 적립',
@@ -272,7 +287,7 @@ export const walletService = {
           accountType: AccountType.REVENUE,
           debit: amount,
           credit: 0,
-          description: `포인트 적립 - ${amount}원`
+          description: description || `포인트 적립 - ${amount}원`
         }
       })
 
@@ -284,7 +299,7 @@ export const walletService = {
           accountType: AccountType.POINTS,
           debit: 0,
           credit: amount,
-          description: `포인트 적립 - ${amount}원`
+          description: description || `포인트 적립 - ${amount}원`
         }
       })
 

@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import { signIn, useSession } from 'next-auth/react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
+import { getLoginFeedback } from '@/lib/login-feedback'
 import { AuthFrame, AuthSuccess } from '../auth-frame'
 import styles from '../auth.module.css'
 
@@ -13,9 +14,9 @@ export default function SignInPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
+  const [locked, setLocked] = useState(false)
   const [loading, setLoading] = useState(false)
   const [registered, setRegistered] = useState(false)
-  const [loginSuccess, setLoginSuccess] = useState(false)
   const [showPopup, setShowPopup] = useState(false)
 
   const getRedirectUrl = () => {
@@ -51,37 +52,22 @@ export default function SignInPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
+    setLocked(false)
     setLoading(true)
 
     try {
-      console.log('[Frontend] 로그인 시도:', { email })
-
-      const result = await signIn('credentials', {
-        email,
-        password,
-        redirect: false
-      })
-
-      console.log('[Frontend] signIn 결과:', result)
-
+      const result = await signIn('credentials', { email, password, redirect: false })
       if (result?.error) {
-        const errorMessage = '이메일 또는 비밀번호가 올바르지 않습니다.'
-        setError(errorMessage)
-        alert(errorMessage)
+        const feedback = getLoginFeedback(result.code)
+        setError(feedback.message)
+        setLocked(feedback.minutes > 0)
       } else if (result?.ok) {
-        console.log('[Frontend] 로그인 성공, 홈페이지로 리다이렉트')
-        setLoginSuccess(true)
         setShowPopup(true)
       } else {
-        const errorMessage = '로그인 중 오류가 발생했습니다.'
-        setError(errorMessage)
-        alert(errorMessage)
+        setError('로그인 중 오류가 발생했습니다.')
       }
-    } catch (error) {
-      console.error('[Frontend] 로그인 에러:', error)
-      const errorMessage = '로그인 중 오류가 발생했습니다.'
-      setError(errorMessage)
-      alert(errorMessage)
+    } catch {
+      setError('로그인 중 오류가 발생했습니다.')
     } finally {
       setLoading(false)
     }
@@ -116,7 +102,12 @@ export default function SignInPage() {
           {registered && (
             <p role="status" className={styles.success}>회원가입이 완료되었습니다. 로그인해 주세요.</p>
           )}
-          {error && <p role="alert" className={styles.error}>{error}</p>}
+          {error && (
+            <div role="alert" className={styles.error}>
+              <p>{error}</p>
+              {locked && <Link className={styles.lockRecovery} href="/auth/forgot-password">임시 비밀번호 찾기</Link>}
+            </div>
+          )}
 
           <div className={styles.field}>
             <label htmlFor="email">이메일</label>

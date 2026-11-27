@@ -63,7 +63,11 @@ export async function POST(request: Request) {
             { temporaryPasswordExpiresAt: { lte: new Date(now + validityMs - resendDelayMs) } },
           ] }),
         },
-        data: { temporaryPasswordHash: hash, temporaryPasswordExpiresAt: new Date(now + validityMs) },
+        data: {
+          temporaryPasswordHash: hash,
+          temporaryPasswordExpiresAt: new Date(now + validityMs),
+          ...(demo && { failedLoginAttempts: 0, lockedUntil: null }),
+        },
       })
 
       if (demo) {

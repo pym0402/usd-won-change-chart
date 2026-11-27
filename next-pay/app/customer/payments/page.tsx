@@ -6,15 +6,13 @@ import { ChevronDown, CircleAlert, CircleCheck, CircleX, Clock, CreditCard, Gift
 import { Toast } from '@/components/ui/toast'
 import { Button } from '@/components/ui/button'
 import { Confetti } from '@/components/ui/confetti'
-import { StripePaymentModal } from '@/components/ui/stripe-payment-modal'
+import { StripePaymentModal, authenticateSavedCard } from '@/components/ui/stripe-payment-modal'
 import styles from '../customer.module.css'
 
 interface PaymentMethod {
   id: string
   type: string
-  paymentMethodId?: string
-  bankName?: string
-  bankAccount?: string
+  last4?: string
   isDefault: boolean
 }
 
@@ -24,6 +22,8 @@ interface Payment {
   customerId: string
   amount: number
   pointAmount: number
+  cardAmount: number
+  clientSecret?: string | null
   paymentMethodId?: string
   status: string
   createdAt: string
@@ -69,8 +69,16 @@ export default function PaymentsPage() {
   const [stripeModalOpen, setStripeModalOpen] = useState(false)
   const [clientSecret, setClientSecret] = useState('')
   const [currentPaymentId, setCurrentPaymentId] = useState('')
+  const [checkoutCardAmount, setCheckoutCardAmount] = useState(0)
   const [recentPaymentResult, setRecentPaymentResult] = useState<Payment | null>(null)
   const [currentWalletBalance, setCurrentWalletBalance] = useState<number | null>(null)
+
+  const total = Math.max(0, Number(amount) || 0)
+  const points = Math.max(0, Number(pointAmount) || 0)
+  const cardAmount = Math.max(0, total - points)
+  const availablePoints = Math.max(0, Math.floor(currentWalletBalance ?? 0))
+  const selectedCard = paymentMethods.find((method) => method.id === selectedPaymentMethod)
+  const cardLabel = selectedCard ? "등록 카드 •••• " + (selectedCard.last4 ?? "") : "새 카드 (Stripe)"
 
   useEffect(() => {
     fetchPaymentMethods()
@@ -83,7 +91,7 @@ export default function PaymentsPage() {
       const response = await fetch('/api/payment-methods')
       if (response.ok) {
         const data = await response.json()
-        setPaymentMethods(data)
+        setPaymentMethods(data.filter((method: PaymentMethod) => method.type === 'CARD'))
       }
     } catch (err) {
       console.error('결제 수단 조회 오류:', err)
@@ -119,12 +127,14 @@ export default function PaymentsPage() {
     setLoading(true)
 
     try {
-      const amt = parseInt(amount)
-      const ptAmt = parseInt(pointAmount)
-
-      if (!merchants.some((merchant) => merchant.id === merchantId) || !amt || amt <= 0) {
+      if (!merchants.some((merchant) => merchant.id === merchantId) || !Number.isSafeInteger(total) || total <= 0) {
         setToast({ message: '가맹점을 선택하고 결제 금액을 입력해 주세요.', type: 'error' })
         setLoading(false)
+        return
+      }
+
+      if (!Number.isSafeInteger(points) || points > total || points > availablePoints) {
+        setToast({ message: '사용 포인트는 결제 금액과 보유 포인트를 초과할 수 없습니다.', type: 'error' })
         return
       }
 
@@ -135,9 +145,9 @@ export default function PaymentsPage() {
         },
         body: JSON.stringify({
           merchantId,
-          amount: amt,
-          pointAmount: ptAmt,
-          paymentMethodId: selectedPaymentMethod || undefined,
+          amount: total,
+          pointAmount: points,
+          paymentMethodId: cardAmount > 0 ? selectedPaymentMethod || undefined : undefined,
         }),
       })
 
@@ -148,23 +158,15 @@ export default function PaymentsPage() {
           fetchPayments()
           return
         }
-        // Stripe 모달 열기
-        if (data.clientSecret) {
+        if (data.clientSecret && !selectedPaymentMethod) {
           setClientSecret(data.clientSecret)
           setCurrentPaymentId(data.payment.id)
+          setCheckoutCardAmount(data.payment.cardAmount)
           setStripeModalOpen(true)
+          fetchWalletBalance()
+          fetchPayments()
         } else {
-          // 등록된 결제 수단이 있거나 포인트만 사용한 경우 - 자동으로 결제 승인 진행
-          if (selectedPaymentMethod || data.payment.cardAmount === 0) {
-            await handleConfirmPayment(data.payment.id)
-          } else {
-            setToast({ message: 'Payment Intent가 생성되었습니다.', type: 'success' })
-            setMerchantId('')
-            setAmount('')
-            setPointAmount('0')
-            setSelectedPaymentMethod('')
-            fetchPayments()
-          }
+          await handleConfirmPayment(data.payment.id)
         }
       } else {
         const data = await response.json()
@@ -184,63 +186,58 @@ export default function PaymentsPage() {
 
   const handleConfirmPayment = async (paymentId: string) => {
     setLoading(true)
-
-    try {
+    async function confirmOnServer(): Promise<Payment> {
       const response = await fetch('/api/payments/confirm', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          paymentId,
-          paymentMethodId: selectedPaymentMethod || undefined,
-        }),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paymentId }),
       })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || '결제 승인 중 오류가 발생했습니다.')
+      return data
+    }
 
-      if (response.ok) {
-        const data = await response.json()
-        const earnedPoints = data.pointAmount ? Math.floor(data.pointAmount * 0.01) : 0
-        const totalAmount = data.amount || 0
-
-        // 최근 결제 결과 저장
-        setRecentPaymentResult(data)
-
-        // 지갑 잔액 갱신
-        fetchWalletBalance()
-
-        // 포인트 적립 메시지와 Confetti 효과
-        setToast({
-          message: `결제가 승인되었습니다! 🎉 ${totalAmount.toLocaleString()}원 결제로 ${earnedPoints.toLocaleString()}P가 적립되었습니다.`,
-          type: 'success'
-        })
-        setShowConfetti(true)
-        setMerchantId('')
-        setAmount('')
-        setPointAmount('0')
-        setSelectedPaymentMethod('')
-        fetchPayments()
-      } else {
-        const data = await response.json()
-        setToast({ message: data.error || '결제 승인 중 오류가 발생했습니다.', type: 'error' })
+    try {
+      let payment = await confirmOnServer()
+      if (payment.clientSecret) {
+        await authenticateSavedCard(payment.clientSecret)
+        payment = await confirmOnServer()
       }
-    } catch (err) {
-      setToast({ message: '결제 승인 중 오류가 발생했습니다.', type: 'error' })
+      if (payment.status !== 'COMPLETED') {
+        setToast({ message: '카드 승인 결과를 기다리고 있습니다. 결제 내역에서 상태를 확인해 주세요.', type: 'success' })
+        return
+      }
+
+      setRecentPaymentResult(payment)
+      setToast({ message: "결제가 승인되었습니다. " + payment.amount.toLocaleString() + "원", type: "success" })
+      setShowConfetti(true)
+      setMerchantId('')
+      setAmount('')
+      setPointAmount('0')
+      setSelectedPaymentMethod('')
+    } catch (error) {
+      setToast({ message: error instanceof Error ? error.message : '결제 승인 중 오류가 발생했습니다.', type: 'error' })
     } finally {
+      fetchWalletBalance()
+      fetchPayments()
       setLoading(false)
     }
   }
 
-  const handleCancelPayment = async (paymentId: string) => {
-    if (!confirm('정말 이 결제를 취소하시겠습니까?')) {
+  const handleCancelPayment = async (paymentId: string, confirmCancellation = true) => {
+    if (confirmCancellation && !confirm('정말 이 결제를 취소하시겠습니까?')) {
       return
     }
 
     try {
       const response = await fetch(`/api/payments/${paymentId}/cancel`, {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
       })
 
       if (response.ok) {
+        fetchWalletBalance()
         setToast({ message: '결제가 취소되었습니다.', type: 'success' })
         fetchPayments()
       } else {
@@ -252,22 +249,14 @@ export default function PaymentsPage() {
     }
   }
 
-  const handleStripePaymentSuccess = async () => {
-    if (currentPaymentId) {
-      const earnedPoints = calculateEarnedPoints(amount)
-      const totalAmount = parseInt(amount) || 0
+  const closeStripeCheckout = () => {
+    setStripeModalOpen(false)
+    if (currentPaymentId) void handleCancelPayment(currentPaymentId, false)
+  }
 
-      setToast({
-        message: `결제가 완료되었습니다! 🎉 ${totalAmount.toLocaleString()}원 결제로 ${earnedPoints.toLocaleString()}P가 적립되었습니다.`,
-        type: 'success'
-      })
-      setShowConfetti(true)
-      setMerchantId('')
-      setAmount('')
-      setPointAmount('0')
-      setSelectedPaymentMethod('')
-      fetchPayments()
-    }
+  const handleStripePaymentSuccess = () => {
+    setStripeModalOpen(false)
+    if (currentPaymentId) void handleConfirmPayment(currentPaymentId)
   }
 
   return (
@@ -332,14 +321,22 @@ export default function PaymentsPage() {
               </div>
               <div className={styles.field}>
                 <label htmlFor="pointAmount">포인트 사용 금액 <span>(선택)</span></label>
-                <input
-                  type="number"
-                  id="pointAmount"
-                  value={pointAmount}
-                  onChange={(e) => setPointAmount(e.target.value)}
-                  placeholder="0"
-                  min="0"
-                />
+                <div className={styles.pointControls}>
+                  <input
+                    type="number"
+                    id="pointAmount"
+                    value={pointAmount}
+                    onChange={(e) => setPointAmount(e.target.value)}
+                    placeholder="0"
+                    min="0"
+                  />
+                  <button
+                    type="button"
+                    className={styles.pointButton}
+                    disabled={loading || total <= 0 || availablePoints <= 0}
+                    onClick={() => setPointAmount(String(Math.min(total, availablePoints)))}
+                  >전액 사용</button>
+                </div>
               </div>
             </div>
 
@@ -361,9 +358,7 @@ export default function PaymentsPage() {
                   <option value="">새 카드로 결제 (Stripe)</option>
                   {paymentMethods.map((method) => (
                     <option key={method.id} value={method.id}>
-                      {method.type === 'CARD'
-                        ? `카드: ${method.paymentMethodId}${method.isDefault ? ' (기본)' : ''}`
-                        : `계좌: ${method.bankName} - ${method.bankAccount}${method.isDefault ? ' (기본)' : ''}`}
+                      등록 카드 •••• {method.last4}{method.isDefault ? ' (기본)' : ''}
                     </option>
                   ))}
                 </select>
@@ -371,7 +366,13 @@ export default function PaymentsPage() {
               </div>
             </div>
 
-            <Button type="submit" loading={loading} disabled={merchants.length === 0} className={styles.primary}>
+            <dl className={styles.checkoutSummary} aria-label="결제 금액 요약" aria-live="polite">
+              <div><dt>총 결제 금액</dt><dd>{total.toLocaleString()}원</dd></div>
+              <div><dt>포인트 사용액</dt><dd>{points.toLocaleString()} P</dd></div>
+              <div><dt>결제수단 청구액 <span>{cardLabel}</span></dt><dd>{cardAmount.toLocaleString()}원</dd></div>
+            </dl>
+
+            <Button type="submit" loading={loading} disabled={merchants.length === 0 || stripeModalOpen} className={styles.primary}>
               {loading ? '생성 중...' : '결제하기'}
             </Button>
           </form>
@@ -465,9 +466,9 @@ export default function PaymentsPage() {
       <div className={styles.checkout}>
         <StripePaymentModal
           isOpen={stripeModalOpen}
-          onClose={() => setStripeModalOpen(false)}
+          onClose={closeStripeCheckout}
           clientSecret={clientSecret}
-          amount={parseInt(amount) || 0}
+          amount={checkoutCardAmount}
           onSuccess={handleStripePaymentSuccess}
           onError={(error) => setToast({ message: error, type: 'error' })}
         />

@@ -9,7 +9,7 @@ export async function POST(request: Request) {
     if (user instanceof NextResponse) return user
 
     const body = await request.json()
-    const { paymentId, paymentMethodId } = body
+    const { paymentId } = body
 
     if (typeof paymentId !== 'string' || !paymentId) {
       return NextResponse.json(
@@ -26,7 +26,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: '결제 정보를 찾을 수 없습니다.' }, { status: 404 })
     }
 
-    const payment = await paymentService.confirmPayment(paymentId, paymentMethodId)
+    const payment = await paymentService.confirmPayment(paymentId)
 
     return NextResponse.json(payment)
   } catch (error) {

@@ -54,6 +54,8 @@ model User {
   name          String?
   password      String?
   passwordVersion Int @default(0)
+  failedLoginAttempts Int @default(0)
+  lockedUntil   DateTime?
   temporaryPasswordHash String?
   temporaryPasswordExpiresAt DateTime?
   image         String?
@@ -163,6 +165,7 @@ model Payment {
   status              PaymentStatus @default(PENDING)
   paymentMethodId     String?
   pointAmount         Float         @default(0)     // 포인트 사용 금액
+  pointsDebited       Boolean       @default(false)
   cardAmount          Float         @default(0)     // 카드 결제 금액
   idempotencyKey      String        @unique         // 멱등성 키
   stripePaymentId     String?       @unique

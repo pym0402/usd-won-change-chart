@@ -45,6 +45,8 @@ export async function POST(request: Request) {
       data: {
         password,
         passwordVersion: { increment: 1 },
+        failedLoginAttempts: 0,
+        lockedUntil: null,
         temporaryPasswordHash: null,
         temporaryPasswordExpiresAt: null,
       },

@@ -10,7 +10,7 @@ export async function POST(request: Request) {
 
     const userId = user.id
     const body = await request.json()
-    const { merchantId, amount, paymentMethodId, pointAmount } = body
+    const { merchantId, amount, paymentMethodId, pointAmount = 0 } = body
 
     if (typeof merchantId !== 'string' || !merchantId || !amount) {
       return NextResponse.json(
@@ -19,9 +19,11 @@ export async function POST(request: Request) {
       )
     }
 
-    if (amount <= 0) {
+    if (typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount <= 0 ||
+        typeof pointAmount !== 'number' || !Number.isSafeInteger(pointAmount) || pointAmount < 0 || pointAmount > amount ||
+        (paymentMethodId !== undefined && typeof paymentMethodId !== 'string')) {
       return NextResponse.json(
-        { error: '결제 금액은 0보다 커야 합니다.' },
+        { error: '결제 금액과 포인트 사용액, 결제 수단을 확인해 주세요.' },
         { status: 400 }
       )
     }
@@ -37,7 +39,7 @@ export async function POST(request: Request) {
       userId,
       amount,
       paymentMethodId,
-      pointAmount || 0
+      pointAmount
     )
 
     return NextResponse.json(result)

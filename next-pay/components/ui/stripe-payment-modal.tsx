@@ -1,13 +1,21 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { loadStripe, Stripe } from '@stripe/stripe-js'
+import { loadStripe } from '@stripe/stripe-js'
 import { Elements, CardElement, useStripe, useElements } from '@stripe/react-stripe-js'
 import { Dialog } from './dialog'
 import { Button } from './button'
 import { CreditCard, Lock } from 'lucide-react'
 
-const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY!)
+const stripePublishableKey = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
+const stripePromise = stripePublishableKey ? loadStripe(stripePublishableKey) : Promise.resolve(null)
+
+export async function authenticateSavedCard(clientSecret: string) {
+  const stripe = await stripePromise
+  if (!stripe) throw new Error('카드 인증을 불러오지 못했습니다.')
+  const result = await stripe.handleNextAction({ clientSecret })
+  if (result.error) throw new Error(result.error.message || '카드 인증에 실패했습니다.')
+}
 
 interface StripePaymentModalProps {
   isOpen: boolean
@@ -136,10 +144,7 @@ export function StripePaymentModal({ isOpen, onClose, clientSecret, amount, onSu
             <PaymentForm
               clientSecret={clientSecret}
               amount={amount}
-              onSuccess={() => {
-                onSuccess()
-                onClose()
-              }}
+              onSuccess={onSuccess}
               onError={onError}
             />
           </Elements>
