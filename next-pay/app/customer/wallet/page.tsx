@@ -6,6 +6,7 @@ import { ArrowDownLeft, ArrowUpRight, Gift, List, Plus, RotateCcw, Wallet } from
 import { Toast } from '@/components/ui/toast'
 import { Button } from '@/components/ui/button'
 import { Confetti } from '@/components/ui/confetti'
+import { StablecoinBalance, useStablecoinRate } from '../stablecoin-rate'
 import styles from '../customer.module.css'
 
 interface Wallet {
@@ -43,6 +44,7 @@ const transactionStyles = new Map([
 
 export default function WalletPage() {
   const router = useRouter()
+  const { rate } = useStablecoinRate()
   const [wallet, setWallet] = useState<Wallet | null>(null)
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [chargeAmount, setChargeAmount] = useState('')
@@ -149,6 +151,7 @@ export default function WalletPage() {
           ) : (
             <p className={styles.loadingBalance}>잔액을 불러오는 중…</p>
           )}
+          {wallet && rate && <StablecoinBalance balance={wallet.balance} rate={rate} />}
         </section>
 
         <section className={styles.card} aria-labelledby="charge-heading">

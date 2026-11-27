@@ -2,26 +2,11 @@ import { randomBytes } from 'node:crypto'
 import bcrypt from 'bcryptjs'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { isLocalDemo } from '@/lib/local-demo'
 
 const validityMs = 15 * 60_000
 const resendDelayMs = 60_000
 const message = '등록된 계정이 있다면 이메일로 임시 비밀번호를 보내드립니다.'
-
-function isLocalDemo(request: Request) {
-  try {
-    const db = new URL(process.env.DATABASE_URL ?? '')
-    const origin = 'http://127.0.0.1:3110'
-    const host = request.headers.get('host')
-    const requestOrigin = request.headers.get('origin')
-    return ['localhost', '127.0.0.1', '[::1]'].includes(db.hostname) &&
-      db.searchParams.get('schema') === 'nextpay_demo_recovery' &&
-      process.env.AUTH_URL === origin &&
-      host === '127.0.0.1:3110' &&
-      (!requestOrigin || requestOrigin === origin)
-  } catch {
-    return false
-  }
-}
 
 export async function POST(request: Request) {
   const body = await request.json().catch(() => null)

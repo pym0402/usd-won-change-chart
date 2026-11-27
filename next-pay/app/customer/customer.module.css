@@ -306,6 +306,54 @@
   font-size: 0.75rem;
 }
 
+.stablecoinCard,
+.stablecoinDetails {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.stablecoinHeader,
+.stablecoinPresets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.stablecoinHeader {
+  justify-content: space-between;
+}
+
+.stablecoinHeader h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 1.125rem;
+}
+
+.stablecoinDetails > .badge {
+  justify-self: start;
+  white-space: normal;
+}
+
+.stablecoinBalance {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.balanceCard .stablecoinBalance {
+  color: #eaf1ff;
+}
+
+.stablecoinDetails p {
+  margin: 0;
+}
+
+.stablecoinDetails strong + p {
+  margin-top: 0.25rem;
+}
+
 .select {
   position: relative;
 }

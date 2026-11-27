@@ -4,6 +4,7 @@ import Stripe from 'stripe'
 import crypto from 'crypto'
 import { settlementService } from './settlementService'
 import { walletService } from './walletService'
+import { stablecoinBaseRate, stablecoinCoveredWon } from '@/lib/stablecoin'
 
 const stripe = process.env.STRIPE_SECRET_KEY
   ? new Stripe(process.env.STRIPE_SECRET_KEY, {
@@ -55,9 +56,32 @@ async function releasePayment(paymentId: string, status: "FAILED" | "REFUNDED", 
         data: { pointsDebited: false },
       })
       if (debit.count) await walletService.refundPaymentPoints(payment.customerId, payment.pointAmount, payment.id, tx)
+      if (status === PaymentStatus.REFUNDED && payment.stablecoinRate !== null) {
+        const adjustment = await tx.ledgerEntry.findFirst({
+          where: { referenceId: paymentId, referenceType: ReferenceType.PAYMENT, accountType: AccountType.FX_ADJUSTMENT },
+        })
+        if (adjustment) await recordStablecoinAdjustment(tx, payment, true)
+      }
     }
     return tx.payment.findUniqueOrThrow({ where: { id: paymentId } })
   })
+}
+
+async function recordStablecoinAdjustment(tx: Prisma.TransactionClient, payment: Payment, reverse = false) {
+  if (payment.stablecoinRate === null) return
+  const difference = (payment.amount - payment.cardAmount - payment.pointAmount) * (reverse ? -1 : 1)
+  if (difference === 0) return
+  const amount = Math.abs(difference)
+  const fxDebit = difference > 0
+  const reference = {
+    referenceId: payment.id,
+    referenceType: ReferenceType.PAYMENT,
+    description: reverse ? 'USDC 시세 조정 취소' : 'USDC 시세 차이 반영',
+  }
+  await tx.ledgerEntry.createMany({ data: [
+    { ...reference, accountType: AccountType.FX_ADJUSTMENT, debit: fxDebit ? amount : 0, credit: fxDebit ? 0 : amount },
+    { ...reference, accountType: AccountType.REVENUE, debit: fxDebit ? 0 : amount, credit: fxDebit ? amount : 0 },
+  ] })
 }
 
 export const paymentService = {
@@ -76,16 +100,13 @@ export const paymentService = {
     customerId: string,
     amount: number,
     paymentMethodId?: string,
-    pointAmount: number = 0
+    pointAmount: number = 0,
+    rate: number = stablecoinBaseRate,
   ) {
     const idempotencyKey = this.generateIdempotencyKey(merchantId, customerId)
 
     // 카드 결제 금액 계산
-    const cardAmount = amount - pointAmount
-
-    if (cardAmount < 0) {
-      throw new Error('포인트 사용 금액이 총 결제 금액을 초과할 수 없습니다.')
-    }
+    const cardAmount = amount - stablecoinCoveredWon(amount, pointAmount, rate)
 
     // 포인트 잔액 검증
     if (pointAmount > 0) {
@@ -145,6 +166,7 @@ export const paymentService = {
         status: PaymentStatus.PENDING,
         paymentMethodId: savedCard ? paymentMethodId : undefined,
         pointAmount,
+        stablecoinRate: pointAmount > 0 ? rate : null,
         cardAmount,
         idempotencyKey,
         stripePaymentId: stripePaymentIntent?.id
@@ -228,6 +250,7 @@ export const paymentService = {
       })
       if (!updated.count) throw new Error('이미 처리된 결제입니다.')
       await debitPaymentPoints(tx, payment)
+      await recordStablecoinAdjustment(tx, payment)
       await walletService.earnPoints(payment.customerId, payment.amount * 0.01, '결제 완료 포인트 적립', paymentId, tx)
       await settlementService.createSettlement(paymentId, tx)
       return tx.payment.findUniqueOrThrow({ where: { id: paymentId } })
@@ -434,6 +457,7 @@ export const paymentService = {
       }
 
       await debitPaymentPoints(tx, payment)
+      await recordStablecoinAdjustment(tx, payment)
 
       // 원장 기록
       await this.createLedgerEntriesForPayment(tx, payment.id, payment.cardAmount)

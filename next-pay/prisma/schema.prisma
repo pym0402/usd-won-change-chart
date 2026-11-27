@@ -166,6 +166,7 @@ model Payment {
   paymentMethodId     String?
   pointAmount         Float         @default(0)     // 포인트 사용 금액
   pointsDebited       Boolean       @default(false)
+  stablecoinRate      Int?
   cardAmount          Float         @default(0)     // 카드 결제 금액
   idempotencyKey      String        @unique         // 멱등성 키
   stripePaymentId     String?       @unique
@@ -347,12 +348,21 @@ enum ReferenceType {
   SETTLEMENT
 }
 
+model StablecoinRate {
+  currency    String   @id
+  currentRate Int      @default(1400)
+  updatedAt   DateTime @updatedAt
+
+  @@map("stablecoin_rates")
+}
+
 enum AccountType {
   CASH        // 현금 (Stripe 잔고)
   POINTS      // 포인트 (고객 지갑)
   REVENUE     // 수익 (플랫폼)
   MERCHANT    // 가맹점 (정산 대상)
   COMMISSION  // 수수료 (플랫폼 수익)
+  FX_ADJUSTMENT // 스테이블코인 환율 차이
 }
 
 enum SettlementStatus {

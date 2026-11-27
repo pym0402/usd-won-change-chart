@@ -7,6 +7,8 @@ import { Toast } from '@/components/ui/toast'
 import { Button } from '@/components/ui/button'
 import { Confetti } from '@/components/ui/confetti'
 import { StripePaymentModal, authenticateSavedCard } from '@/components/ui/stripe-payment-modal'
+import { formatUsdc, maxStablecoinPoints, stablecoinBaseRate, stablecoinCoveredWon } from '@/lib/stablecoin'
+import { StablecoinRateCard, useStablecoinRate } from '../stablecoin-rate'
 import styles from '../customer.module.css'
 
 interface PaymentMethod {
@@ -22,6 +24,7 @@ interface Payment {
   customerId: string
   amount: number
   pointAmount: number
+  stablecoinRate?: number | null
   cardAmount: number
   clientSecret?: string | null
   paymentMethodId?: string
@@ -61,8 +64,9 @@ export default function PaymentsPage() {
   const [payments, setPayments] = useState<Payment[]>([])
   const [merchantId, setMerchantId] = useState('')
   const [amount, setAmount] = useState('')
-  const [pointAmount, setPointAmount] = useState('0')
-  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState('')
+  const { rate, apply: applyRate, refresh: refreshRate } = useStablecoinRate()
+  const [manualPoints, setManualPoints] = useState<{ quote: string; value: string } | null>(null)
+  const [manualCard, setManualCard] = useState<{ quote: string; value: string } | null>(null)
   const [loading, setLoading] = useState(false)
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null)
   const [showConfetti, setShowConfetti] = useState(false)
@@ -74,9 +78,21 @@ export default function PaymentsPage() {
   const [currentWalletBalance, setCurrentWalletBalance] = useState<number | null>(null)
 
   const total = Math.max(0, Number(amount) || 0)
-  const points = Math.max(0, Number(pointAmount) || 0)
-  const cardAmount = Math.max(0, total - points)
+  const currentRate = rate?.currentRate ?? stablecoinBaseRate
+  const quote = rate ? String(rate.currentRate) + ':' + (rate.updatedAt ?? '') : ''
   const availablePoints = Math.max(0, Math.floor(currentWalletBalance ?? 0))
+  const maxPoints = Math.min(availablePoints, maxStablecoinPoints(total, currentRate))
+  const pointAmount = manualPoints?.quote === quote
+    ? manualPoints.value : String(currentRate > stablecoinBaseRate ? maxPoints : 0)
+  const points = pointAmount === '' ? 0 : Number(pointAmount)
+  const coinWon = stablecoinCoveredWon(total, points, currentRate)
+  const cardAmount = Math.max(0, total - coinWon)
+  const defaultCard = paymentMethods.find((method) => method.isDefault) ?? paymentMethods[0]
+  const selectedPaymentMethod = currentRate < stablecoinBaseRate && manualCard?.quote !== quote
+    ? defaultCard?.id ?? ''
+    : manualCard?.value ?? (currentRate > stablecoinBaseRate ? defaultCard?.id ?? '' : '')
+  const setPointAmount = (value: string) => setManualPoints({ quote, value })
+  const setSelectedPaymentMethod = (value: string) => setManualCard({ quote, value })
   const selectedCard = paymentMethods.find((method) => method.id === selectedPaymentMethod)
   const cardLabel = selectedCard ? "등록 카드 •••• " + (selectedCard.last4 ?? "") : "새 카드 (Stripe)"
 
@@ -133,8 +149,9 @@ export default function PaymentsPage() {
         return
       }
 
-      if (!Number.isSafeInteger(points) || points > total || points > availablePoints) {
-        setToast({ message: '사용 포인트는 결제 금액과 보유 포인트를 초과할 수 없습니다.', type: 'error' })
+      if (!Number.isSafeInteger(points) || points < 0 || points > maxPoints ||
+          (points > 0 && (!rate || coinWon === 0))) {
+        setToast({ message: '현재 시세에서 결제에 사용할 수 있는 포인트를 확인해 주세요.', type: 'error' })
         return
       }
 
@@ -147,6 +164,7 @@ export default function PaymentsPage() {
           merchantId,
           amount: total,
           pointAmount: points,
+          expectedStablecoinRate: points > 0 ? currentRate : undefined,
           paymentMethodId: cardAmount > 0 ? selectedPaymentMethod || undefined : undefined,
         }),
       })
@@ -170,6 +188,7 @@ export default function PaymentsPage() {
         }
       } else {
         const data = await response.json()
+        if (response.status === 409) await refreshRate()
         setToast({ message: data.error || 'Payment Intent 생성 중 오류가 발생했습니다.', type: 'error' })
       }
     } catch (err) {
@@ -213,8 +232,8 @@ export default function PaymentsPage() {
       setShowConfetti(true)
       setMerchantId('')
       setAmount('')
-      setPointAmount('0')
-      setSelectedPaymentMethod('')
+      setManualPoints(null)
+      setManualCard(null)
     } catch (error) {
       setToast({ message: error instanceof Error ? error.message : '결제 승인 중 오류가 발생했습니다.', type: 'error' })
     } finally {
@@ -277,6 +296,14 @@ export default function PaymentsPage() {
         <p>카드와 포인트로 결제를 테스트하고 승인 결과를 확인하세요.</p>
       </header>
 
+      {rate ? (
+        <StablecoinRateCard rate={rate} balance={currentWalletBalance}
+          benefit={Math.max(0, coinWon - points)} disabled={loading || stripeModalOpen} onRateChange={applyRate} />
+      ) : (
+        <p className={styles.formHint}>USDC 시세를 불러오는 중… <button type="button" className={styles.retry}
+          onClick={() => void refreshRate()}>다시 조회</button></p>
+      )}
+
       <div className={styles.paymentGrid}>
         <section className={styles.card} aria-labelledby="payment-form-heading">
           <div className={styles.cardHeading}>
@@ -320,7 +347,7 @@ export default function PaymentsPage() {
                 />
               </div>
               <div className={styles.field}>
-                <label htmlFor="pointAmount">포인트 사용 금액 <span>(선택)</span></label>
+                <label htmlFor="pointAmount">USDC 사용액 <span>(포인트 기준)</span></label>
                 <div className={styles.pointControls}>
                   <input
                     type="number"
@@ -333,8 +360,8 @@ export default function PaymentsPage() {
                   <button
                     type="button"
                     className={styles.pointButton}
-                    disabled={loading || total <= 0 || availablePoints <= 0}
-                    onClick={() => setPointAmount(String(Math.min(total, availablePoints)))}
+                    disabled={loading || !rate || stablecoinCoveredWon(total, maxPoints, currentRate) === 0}
+                    onClick={() => setPointAmount(String(maxPoints))}
                   >전액 사용</button>
                 </div>
               </div>
@@ -368,7 +395,8 @@ export default function PaymentsPage() {
 
             <dl className={styles.checkoutSummary} aria-label="결제 금액 요약" aria-live="polite">
               <div><dt>총 결제 금액</dt><dd>{total.toLocaleString()}원</dd></div>
-              <div><dt>포인트 사용액</dt><dd>{points.toLocaleString()} P</dd></div>
+              <div><dt>USDC 사용액 <span>{formatUsdc(Number.isFinite(points) ? Math.max(0, points) : 0)} USDC</span></dt>
+                <dd>{coinWon.toLocaleString()}원</dd></div>
               <div><dt>결제수단 청구액 <span>{cardLabel}</span></dt><dd>{cardAmount.toLocaleString()}원</dd></div>
             </dl>
 
@@ -399,8 +427,10 @@ export default function PaymentsPage() {
                   <dd>{recentPaymentResult.id}</dd>
                 </div>
                 <div>
-                  <dt>사용 포인트</dt>
-                  <dd>{recentPaymentResult.pointAmount.toLocaleString()} P</dd>
+                  <dt>{recentPaymentResult.stablecoinRate ? 'USDC 사용액' : '사용 포인트'}</dt>
+                  <dd>{recentPaymentResult.stablecoinRate
+                    ? formatUsdc(recentPaymentResult.pointAmount) + ' USDC · ' + (recentPaymentResult.amount - recentPaymentResult.cardAmount).toLocaleString() + '원'
+                    : recentPaymentResult.pointAmount.toLocaleString() + ' P'}</dd>
                 </div>
                 <div>
                   <dt>남은 지갑 잔액</dt>
