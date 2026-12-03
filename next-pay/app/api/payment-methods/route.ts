@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/lib/auth'
 import { paymentMethodService } from '@/services/paymentMethodService'
 import { PaymentMethodType } from '@prisma/client'
+import { StripeUnavailableError } from '@/lib/stripe'
 
 export async function POST(request: Request) {
   try {
@@ -63,6 +64,9 @@ export async function POST(request: Request) {
 
     return NextResponse.json(paymentMethod, { status: 201 })
   } catch (error) {
+    if (error instanceof StripeUnavailableError) {
+      return NextResponse.json({ error: error.message }, { status: 503 })
+    }
     console.error('결제 수단 등록 오류:', error)
     return NextResponse.json(
       { error: error instanceof Error ? error.message : '결제 수단 등록 중 오류가 발생했습니다.' },

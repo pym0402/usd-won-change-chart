@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { paymentService } from '@/services/paymentService'
 import { headers } from 'next/headers'
+import { StripeUnavailableError } from '@/lib/stripe'
 
 export async function POST(request: Request) {
   try {
@@ -23,6 +24,9 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ received: true })
   } catch (error) {
+    if (error instanceof StripeUnavailableError) {
+      return NextResponse.json({ error: error.message }, { status: 503 })
+    }
     console.error('Webhook error:', error)
     return NextResponse.json(
       { error: error instanceof Error ? error.message : 'Webhook 처리 실패' },

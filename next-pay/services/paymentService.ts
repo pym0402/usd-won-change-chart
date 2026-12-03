@@ -6,18 +6,7 @@ import { settlementService } from './settlementService'
 import { walletService } from './walletService'
 import { stablecoinBaseRate, stablecoinCoveredWon } from '@/lib/stablecoin'
 
-const stripe = process.env.STRIPE_SECRET_KEY
-  ? new Stripe(process.env.STRIPE_SECRET_KEY, {
-      apiVersion: "2026-09-30.endive"
-    })
-  : null
-
-function requireStripe() {
-  if (!stripe) {
-    throw new Error('Stripe 비밀 키가 설정되지 않았습니다.')
-  }
-  return stripe
-}
+import { requireStripe, StripeUnavailableError } from '@/lib/stripe'
 
 async function debitPaymentPoints(tx: Prisma.TransactionClient, payment: Payment) {
   if (payment.pointAmount <= 0) return
@@ -129,8 +118,9 @@ export const paymentService = {
     let clientSecret = null
 
     if (cardAmount > 0) {
-      if (!stripe) {
-        throw new Error('카드 결제를 위해서는 Stripe API Key가 필요합니다. .env 파일에 STRIPE_SECRET_KEY를 설정해주세요.')
+      const stripe = requireStripe()
+      if (!savedCard && !process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.trim()) {
+        throw new StripeUnavailableError('새 카드 결제가 설정되지 않았습니다. 포인트 결제는 이용할 수 있습니다.')
       }
 
       stripePaymentIntent = await stripe.paymentIntents.create(
@@ -379,7 +369,7 @@ export const paymentService = {
     const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET
 
     if (!webhookSecret) {
-      throw new Error('STRIPE_WEBHOOK_SECRET 환경 변수가 설정되지 않았습니다.')
+      throw new StripeUnavailableError('Stripe 웹훅이 설정되지 않았습니다.')
     }
 
     return requireStripe().webhooks.constructEvent(payload, signature, webhookSecret)

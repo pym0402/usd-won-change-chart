@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { authorize } from '@/lib/authorize'
 import { paymentService } from '@/services/paymentService'
 import { prisma } from '@/lib/prisma'
+import { StripeUnavailableError } from '@/lib/stripe'
 import { maxStablecoinPoints, stablecoinBaseRate, stablecoinCoveredWon } from '@/lib/stablecoin'
 import { stablecoinRateService } from '@/services/stablecoinRateService'
 
@@ -58,6 +59,9 @@ export async function POST(request: Request) {
 
     return NextResponse.json(result)
   } catch (error) {
+    if (error instanceof StripeUnavailableError) {
+      return NextResponse.json({ error: error.message }, { status: 503 })
+    }
     console.error('Payment Intent 생성 오류:', error)
     return NextResponse.json(
       { error: error instanceof Error ? error.message : 'Payment Intent 생성 중 오류가 발생했습니다.' },

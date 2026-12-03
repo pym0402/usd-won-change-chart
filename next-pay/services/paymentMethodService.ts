@@ -1,10 +1,6 @@
 import { prisma } from '@/lib/prisma'
 import { PaymentMethodType, PaymentMethodStatus } from '@prisma/client'
-import Stripe from 'stripe'
-
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
-  apiVersion: "2026-09-30.endive"
-})
+import { requireStripe } from '@/lib/stripe'
 
 export const paymentMethodService = {
   /**
@@ -24,7 +20,7 @@ export const paymentMethodService = {
     }
 
     // 새로운 Stripe Customer 생성
-    const customer = await stripe.customers.create({
+    const customer = await requireStripe().customers.create({
       email,
       name: name || email.split('@')[0],
       metadata: {
@@ -43,6 +39,7 @@ export const paymentMethodService = {
     paymentMethodId: string,
     isDefault: boolean = false
   ) {
+    const stripe = requireStripe()
     return await prisma.$transaction(async (tx) => {
       // Stripe Payment Method 조회
       const paymentMethod = await stripe.paymentMethods.retrieve(paymentMethodId)
@@ -182,7 +179,7 @@ export const paymentMethodService = {
 
       // Stripe 카드인 경우 Stripe Customer 업데이트
       if (method.type === PaymentMethodType.CARD && method.provider && method.providerMethodId) {
-        await stripe.customers.update(method.provider, {
+        await requireStripe().customers.update(method.provider, {
           invoice_settings: {
             default_payment_method: method.providerMethodId
           }
@@ -233,7 +230,7 @@ export const paymentMethodService = {
       // Stripe 카드인 경우 Stripe에서 분리
       if (method.type === PaymentMethodType.CARD && method.provider && method.providerMethodId) {
         try {
-          await stripe.paymentMethods.detach(method.providerMethodId)
+          await requireStripe().paymentMethods.detach(method.providerMethodId)
         } catch (error) {
           console.error('Stripe Payment Method 분리 오류:', error)
           // 오류가 발생해도 DB 업데이트는 진행

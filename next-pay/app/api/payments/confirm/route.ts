@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { authorize } from '@/lib/authorize'
 import { paymentService } from '@/services/paymentService'
 import { prisma } from '@/lib/prisma'
+import { StripeUnavailableError } from '@/lib/stripe'
 
 export async function POST(request: Request) {
   try {
@@ -30,6 +31,9 @@ export async function POST(request: Request) {
 
     return NextResponse.json(payment)
   } catch (error) {
+    if (error instanceof StripeUnavailableError) {
+      return NextResponse.json({ error: error.message }, { status: 503 })
+    }
     console.error('결제 승인 오류:', error)
     return NextResponse.json(
       { error: error instanceof Error ? error.message : '결제 승인 중 오류가 발생했습니다.' },
