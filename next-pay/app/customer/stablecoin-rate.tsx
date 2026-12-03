@@ -1,23 +1,36 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { formatUsdc, type StablecoinRateQuote } from '@/lib/stablecoin'
+import { formatUsdc, type StablecoinRateQuote, type StablecoinStatus } from '@/lib/stablecoin'
 import styles from './customer.module.css'
 
-type Preset = 'SURGE' | 'NORMAL' | 'DROP'
-const presets: { mode: Preset; label: string }[] = [
+type RateChoice = StablecoinStatus | 'LIVE'
+const presets: { mode: RateChoice; label: string }[] = [
+  { mode: 'LIVE', label: '실시간(LIVE)' },
   { mode: 'SURGE', label: '상승 +1.5%' },
   { mode: 'NORMAL', label: '기준 0%' },
   { mode: 'DROP', label: '하락 -1.5%' },
 ]
 
+const kstTime = new Intl.DateTimeFormat('ko-KR', {
+  dateStyle: 'medium',
+  timeStyle: 'medium',
+  timeZone: 'Asia/Seoul',
+})
+
 export function useStablecoinRate() {
   const [rate, setRate] = useState<StablecoinRateQuote | null>(null)
 
   const apply = useCallback((incoming: StablecoinRateQuote) => {
-    setRate((previous) =>
-      previous?.updatedAt && (incoming.updatedAt ?? '') < previous.updatedAt ? previous : incoming
-    )
+    setRate((previous) => {
+      if (!previous) return incoming
+      const settings = incoming.settingsUpdatedAt ?? ''
+      const currentSettings = previous.settingsUpdatedAt ?? ''
+      if (settings < currentSettings || (settings === currentSettings && incoming.checkedAt < previous.checkedAt)) {
+        return previous
+      }
+      return incoming
+    })
   }, [])
 
   const refresh = useCallback(async (signal?: AbortSignal) => {
@@ -62,10 +75,11 @@ export function StablecoinRateCard({ rate, balance, benefit, disabled, onRateCha
   const [simulatorOpen, setSimulatorOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const rising = rate.currentRate > rate.baseRate
-  const falling = rate.currentRate < rate.baseRate
+  const live = rate.mode === 'LIVE'
+  const rising = rate.status === 'SURGE'
+  const falling = rate.status === 'DROP'
 
-  async function changeRate(mode: Preset) {
+  async function changeRate(mode: RateChoice) {
     setSaving(true)
     setError('')
     try {
@@ -96,9 +110,10 @@ export function StablecoinRateCard({ rate, balance, benefit, disabled, onRateCha
       </div>
       {rate.canSimulate && (
         <div id="stablecoin-simulator" hidden={!simulatorOpen}>
-          <div className={styles.stablecoinPresets}>
+          <div className={styles.stablecoinPresets} role="group" aria-label="시세 모드">
             {presets.map(({ mode, label }) => (
               <button key={mode} type="button" className={styles.pointButton} disabled={disabled || saving}
+                aria-pressed={live ? mode === 'LIVE' : mode === rate.status}
                 onClick={() => void changeRate(mode)}>{label}</button>
             ))}
           </div>
@@ -106,10 +121,33 @@ export function StablecoinRateCard({ rate, balance, benefit, disabled, onRateCha
         </div>
       )}
       <div aria-live="polite" className={styles.stablecoinDetails}>
-        <p className={`${styles.badge} ${rising ? styles.mint : falling ? styles.amber : styles.blue}`}>
-          1 USDC = {rate.currentRate.toLocaleString()}원 {rising ? '▲ +' : falling ? '▼ ' : ''}
-          {rate.changePercent.toFixed(2)}%
+        <div className={styles.stablecoinBadges}>
+          <p className={`${styles.badge} ${live ? styles.blue : styles.violet}`}>
+            {live ? 'LIVE 실시간 환율' : '시연 시뮬레이션'}
+          </p>
+          <p className={`${styles.badge} ${rising ? styles.mint : falling ? styles.amber : styles.blue}`}>
+            1 USDC = {rate.currentRate.toLocaleString()}원 {rising ? '▲ +' : falling ? '▼ ' : ''}
+            {rate.changePercent.toFixed(2)}%
+          </p>
+        </div>
+        <p className={styles.stablecoinBalance}>
+          기준가 {rate.baseRate.toLocaleString()}원 · {rate.source} · {rate.isFallback ? '대체 시세 적용' : '갱신'}{' '}
+          <time dateTime={rate.updatedAt}>{kstTime.format(new Date(rate.updatedAt))} KST</time>
         </p>
+        {live && rate.usdKrw !== null && (
+          <p className={styles.stablecoinBalance}>
+            1 USD = {rate.usdKrw.toLocaleString('ko-KR', { maximumFractionDigits: 2 })}원
+            {rate.usdKrwFallback ? ' · 기본값 (환율 조회 실패)' : (
+              <>
+                {' · '}
+                <a href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer">Rates by ExchangeRate-API</a>
+                {rate.usdKrwUpdatedAt && (
+                  <> · <time dateTime={rate.usdKrwUpdatedAt}>{kstTime.format(new Date(rate.usdKrwUpdatedAt))} KST</time></>
+                )}
+              </>
+            )}
+          </p>
+        )}
         {balance !== null && <StablecoinBalance balance={balance} rate={rate} />}
         <div className={rising ? styles.formSuccess : falling ? styles.formError : styles.formHint}>
           <strong>{rising ? '스테이블코인 결제 추천' : falling ? '카드 결제 추천 — 코인 가치 보호' : '기준 환율'}</strong>

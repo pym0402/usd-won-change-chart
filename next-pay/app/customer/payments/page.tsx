@@ -79,7 +79,7 @@ export default function PaymentsPage() {
 
   const total = Math.max(0, Number(amount) || 0)
   const currentRate = rate?.currentRate ?? stablecoinBaseRate
-  const quote = rate ? String(rate.currentRate) + ':' + (rate.updatedAt ?? '') : ''
+  const quote = rate ? [rate.mode, rate.currentRate, rate.settingsUpdatedAt].join(':') : ''
   const availablePoints = Math.max(0, Math.floor(currentWalletBalance ?? 0))
   const maxPoints = Math.min(availablePoints, maxStablecoinPoints(total, currentRate))
   const pointAmount = manualPoints?.quote === quote

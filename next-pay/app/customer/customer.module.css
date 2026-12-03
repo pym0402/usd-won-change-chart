@@ -313,7 +313,8 @@
 }
 
 .stablecoinHeader,
-.stablecoinPresets {
+.stablecoinPresets,
+.stablecoinBadges {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -330,9 +331,18 @@
   font-size: 1.125rem;
 }
 
-.stablecoinDetails > .badge {
-  justify-self: start;
+.stablecoinBadges > .badge {
   white-space: normal;
+}
+
+.stablecoinPresets .pointButton[aria-pressed="true"] {
+  background: #2358cb;
+  color: #fff;
+}
+
+.stablecoinBalance a {
+  color: #2358cb;
+  text-decoration: underline;
 }
 
 .stablecoinBalance {

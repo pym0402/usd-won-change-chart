@@ -351,9 +351,15 @@ enum ReferenceType {
 model StablecoinRate {
   currency    String   @id
   currentRate Int      @default(1400)
+  mode        StablecoinRateMode @default(LIVE)
   updatedAt   DateTime @updatedAt
 
   @@map("stablecoin_rates")
+}
+
+enum StablecoinRateMode {
+  LIVE
+  SIMULATION
 }
 
 enum AccountType {

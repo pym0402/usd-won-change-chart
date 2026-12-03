@@ -2,13 +2,26 @@ export const stablecoinBaseRate = 1400
 export const stablecoinPresets = { SURGE: 1421, NORMAL: 1400, DROP: 1379 } as const
 export const stablecoinMaxRate = 100_000
 
-export type StablecoinRateQuote = {
+export type StablecoinMode = 'LIVE' | 'SIMULATION'
+export type StablecoinStatus = keyof typeof stablecoinPresets
+
+export type StablecoinRate = {
   baseRate: number
   currentRate: number
   changePercent: number
-  updatedAt: string | null
-  canSimulate: boolean
+  mode: StablecoinMode
+  status: StablecoinStatus
+  source: string
+  updatedAt: string
+  settingsUpdatedAt: string | null
+  checkedAt: number
+  isFallback: boolean
+  usdKrw: number | null
+  usdKrwUpdatedAt: string | null
+  usdKrwFallback: boolean
 }
+
+export type StablecoinRateQuote = StablecoinRate & { canSimulate: boolean }
 
 export function maxStablecoinPoints(total: number, rate: number) {
   if (!Number.isSafeInteger(total) || total <= 0) return 0
