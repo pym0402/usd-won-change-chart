@@ -5,6 +5,7 @@ import { signIn, useSession } from 'next-auth/react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { getLoginFeedback } from '@/lib/login-feedback'
+import { authorizedPortalCallback } from '@/lib/portal-navigation'
 import { AuthFrame, AuthSuccess } from '../auth-frame'
 import styles from '../auth.module.css'
 
@@ -19,35 +20,38 @@ export default function SignInPage() {
   const [registered, setRegistered] = useState(false)
   const [showPopup, setShowPopup] = useState(false)
 
-  const getRedirectUrl = () => {
-    const userRoles = session?.user?.roles ?? []
-    if (userRoles.includes('ADMIN')) {
-      return '/admin'
-    } else if (userRoles.includes('MERCHANT')) {
-      return '/merchant'
-    } else if (userRoles.includes('CUSTOMER')) {
-      return '/customer/wallet'
-    }
-    return '/'
-  }
-
   useEffect(() => {
-    if (status === 'authenticated' && session?.user?.mustChangePassword) {
+    if (status !== 'authenticated' || !session?.user) return
+    if (session.user.mustChangePassword) {
       router.replace('/auth/change-password')
       return
     }
 
-    if (status === 'authenticated' && session && !showPopup) {
-      const redirectUrl = getRedirectUrl()
-      router.push(redirectUrl)
+    const roles = session.user.roles
+    const callback = authorizedPortalCallback(
+      new URLSearchParams(window.location.search).get('callbackUrl'),
+      window.location.origin,
+      roles,
+    )
+    if (callback) {
+      router.replace(callback)
+    } else if (!loading && !showPopup) {
+      const defaultPortal = roles.includes('ADMIN') ? '/admin'
+        : roles.includes('MERCHANT') ? '/merchant'
+        : roles.includes('CUSTOMER') ? '/customer/wallet'
+        : '/'
+      router.replace(defaultPortal)
     }
+  }, [status, session, router, loading, showPopup])
 
+  useEffect(() => {
     const urlParams = new URLSearchParams(window.location.search)
     if (urlParams.get('registered') === 'true') {
       setRegistered(true)
-      setTimeout(() => setRegistered(false), 5000)
+      const timer = setTimeout(() => setRegistered(false), 5000)
+      return () => clearTimeout(timer)
     }
-  }, [status, session, router, showPopup])
+  }, [])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -62,7 +66,7 @@ export default function SignInPage() {
         setError(feedback.message)
         setLocked(feedback.minutes > 0)
       } else if (result?.ok) {
-        setShowPopup(true)
+        setShowPopup(!new URLSearchParams(window.location.search).has('callbackUrl'))
       } else {
         setError('로그인 중 오류가 발생했습니다.')
       }

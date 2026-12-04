@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { Check, ChevronRight, ShieldCheck, Store, Wallet, Zap } from 'lucide-react'
 import { auth } from '@/lib/auth'
+import { portalSignInHref } from '@/lib/portal-navigation'
 import styles from './home.module.css'
 
 const portals = [
@@ -97,7 +98,7 @@ export default async function Home() {
             <ul className={styles.portalGrid}>
               {visiblePortals.map(({ role, href, title, description, action, icon: Icon, accent }) => (
                 <li key={href} className={accent}>
-                  <Link href={href} className={styles.portalCard}>
+                  <Link href={session ? href : portalSignInHref(href)} className={styles.portalCard}>
                     <span className={styles.portalIcon}>
                       <Icon size={24} strokeWidth={2} aria-hidden="true" />
                     </span>

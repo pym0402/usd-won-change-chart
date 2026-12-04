@@ -2,10 +2,19 @@ import { NextResponse } from 'next/server'
 import type { NextFetchEvent, NextRequest } from 'next/server'
 import { getToken } from 'next-auth/jwt'
 import { auth } from './lib/auth'
-import { normalizeRoles } from './lib/roles'
+import { portalRoleForPath, portalSignInHref } from './lib/portal-navigation'
 
-const merchantPortalProxy = auth((request, _event: NextFetchEvent) => {
-  if (request.auth?.user?.roles.includes('MERCHANT')) return NextResponse.next()
+function redirectToSignIn(request: NextRequest) {
+  const destination = request.nextUrl.clone()
+  destination.searchParams.delete('_rsc')
+  return NextResponse.redirect(new URL(portalSignInHref(destination.pathname + destination.search), request.url))
+}
+
+const portalProxy = auth((request, _event: NextFetchEvent) => {
+  const user = request.auth?.user
+  if (!user?.id) return redirectToSignIn(request)
+  const role = portalRoleForPath(request.nextUrl.pathname)
+  if (role && user.roles.includes(role)) return NextResponse.next()
   return NextResponse.redirect(new URL('/', request.url))
 })
 
@@ -23,25 +32,14 @@ export async function proxy(request: NextRequest, event: NextFetchEvent) {
     }
 
     const destination = token.temporaryPasswordExpiresAt > Date.now() ? '/auth/change-password' : '/auth/signin'
+    if (destination === '/auth/signin' && portalRoleForPath(path)) return redirectToSignIn(request)
     return NextResponse.redirect(new URL(destination, request.url))
   }
 
   if (path === '/' || path.startsWith('/api/')) {
     return NextResponse.next()
   }
-  const roles = normalizeRoles(token?.roles)
-  const section = path.split('/')[1]
-
-  if (
-    (section === 'customer' && roles.includes('CUSTOMER')) ||
-    (section === 'admin' && roles.includes('ADMIN'))
-  ) {
-    return NextResponse.next()
-  }
-
-  if (section === 'merchant' && token) return merchantPortalProxy(request, event)
-
-  return NextResponse.redirect(new URL('/', request.url))
+  return token ? portalProxy(request, event) : redirectToSignIn(request)
 }
 
 export const config = {
