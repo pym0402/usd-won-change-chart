@@ -93,7 +93,7 @@ export default function SignInPage() {
         aside={
           <>
             <h2 id="demo-accounts">테스트용 계정</h2>
-            <p>공통 비밀번호 <code>test1234</code></p>
+            <p>공통 비밀번호 <code>NextPayDemo2026!!</code></p>
             <dl className={styles.accounts}>
               <div><dt>고객</dt><dd><code>customer@test.com</code></dd></div>
               <div><dt>가맹점</dt><dd><code>merchant@test.com</code></dd></div>
