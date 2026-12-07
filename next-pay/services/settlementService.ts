@@ -1,4 +1,4 @@
-import { prisma } from '@/lib/prisma'
+import { paymentTransactionOptions, prisma } from '@/lib/prisma'
 import { SettlementStatus, AccountType, ReferenceType, type MerchantSettlement, type Prisma } from '@prisma/client'
 
 export const settlementService = {
@@ -20,7 +20,7 @@ export const settlementService = {
    * 정산 생성 (결제 완료 시 자동 호출)
    */
   async createSettlement(paymentId: string, tx?: Prisma.TransactionClient): Promise<MerchantSettlement> {
-    if (!tx) return prisma.$transaction((transaction) => this.createSettlement(paymentId, transaction))
+    if (!tx) return prisma.$transaction((transaction) => this.createSettlement(paymentId, transaction), paymentTransactionOptions)
 
     // Payment 조회
     const payment = await tx.payment.findUnique({
@@ -57,42 +57,30 @@ export const settlementService = {
 
     if (!settlement) return tx.merchantSettlement.findUniqueOrThrow({ where: { paymentId } })
 
-    // 복식부기 원장 기록
-    // 차변: REVENUE (전체 금액만큼 수익 계정 감소)
-    await tx.ledgerEntry.create({
-      data: {
-        referenceId: settlement.id,
-        referenceType: ReferenceType.SETTLEMENT,
+    const reference = { referenceId: settlement.id, referenceType: ReferenceType.SETTLEMENT }
+    await tx.ledgerEntry.createMany({ data: [
+      {
+        ...reference,
         accountType: AccountType.REVENUE,
         debit: payment.amount,
         credit: 0,
         description: `정산 - ${payment.amount}원`
-      }
-    })
-
-    // 대변: COMMISSION (플랫폼 수수료)
-    await tx.ledgerEntry.create({
-      data: {
-        referenceId: settlement.id,
-        referenceType: ReferenceType.SETTLEMENT,
+      },
+      {
+        ...reference,
         accountType: AccountType.COMMISSION,
         debit: 0,
         credit: commission,
         description: `수수료 - ${commission}원`
-      }
-    })
-
-    // 대변: MERCHANT (가맹점 정산 금액)
-    await tx.ledgerEntry.create({
-      data: {
-        referenceId: settlement.id,
-        referenceType: ReferenceType.SETTLEMENT,
+      },
+      {
+        ...reference,
         accountType: AccountType.MERCHANT,
         debit: 0,
         credit: netAmount,
         description: `가맹점 정산 - ${netAmount}원`
-      }
-    })
+      },
+    ] })
 
     return settlement
   },

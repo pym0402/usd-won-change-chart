@@ -1,4 +1,4 @@
-import { prisma } from '@/lib/prisma'
+import { paymentTransactionOptions, prisma } from '@/lib/prisma'
 import { PaymentStatus, AccountType, ReferenceType, type Payment, type Prisma } from '@prisma/client'
 import Stripe from 'stripe'
 import crypto from 'crypto'
@@ -53,7 +53,7 @@ async function releasePayment(paymentId: string, status: "FAILED" | "REFUNDED", 
       }
     }
     return tx.payment.findUniqueOrThrow({ where: { id: paymentId } })
-  })
+  }, paymentTransactionOptions)
 }
 
 async function recordStablecoinAdjustment(tx: Prisma.TransactionClient, payment: Payment, reverse = false) {
@@ -181,7 +181,7 @@ export const paymentService = {
 
     if (stripePaymentIntent && pointAmount > 0) {
       try {
-        await prisma.$transaction((tx) => debitPaymentPoints(tx, payment))
+        await prisma.$transaction((tx) => debitPaymentPoints(tx, payment), paymentTransactionOptions)
       } catch (error) {
         await this.cancelPayment(payment.id)
         throw error
@@ -244,7 +244,7 @@ export const paymentService = {
       await walletService.earnPoints(payment.customerId, payment.amount * 0.01, '결제 완료 포인트 적립', paymentId, tx)
       await settlementService.createSettlement(paymentId, tx)
       return tx.payment.findUniqueOrThrow({ where: { id: paymentId } })
-    })
+    }, paymentTransactionOptions)
   },
 
   async cancelPayment(paymentId: string, reason?: string) {
@@ -334,32 +334,17 @@ export const paymentService = {
    * 결제 원장 엔트리 생성
    */
   async createLedgerEntriesForPayment(tx: Prisma.TransactionClient, paymentId: string, cardAmount: number) {
-    // 카드 결제 원장 기록
-    if (cardAmount > 0) {
-      // 차변: CASH
-      await tx.ledgerEntry.create({
-        data: {
-          referenceId: paymentId,
-          referenceType: ReferenceType.PAYMENT,
-          accountType: AccountType.CASH,
-          debit: cardAmount,
-          credit: 0,
-          description: `카드 결제 - ${cardAmount}원`
-        }
-      })
+    if (cardAmount <= 0) return
 
-      // 대변: REVENUE
-      await tx.ledgerEntry.create({
-        data: {
-          referenceId: paymentId,
-          referenceType: ReferenceType.PAYMENT,
-          accountType: AccountType.REVENUE,
-          debit: 0,
-          credit: cardAmount,
-          description: `카드 결제 - ${cardAmount}원`
-        }
-      })
+    const reference = {
+      referenceId: paymentId,
+      referenceType: ReferenceType.PAYMENT,
+      description: `카드 결제 - ${cardAmount}원`,
     }
+    await tx.ledgerEntry.createMany({ data: [
+      { ...reference, accountType: AccountType.CASH, debit: cardAmount, credit: 0 },
+      { ...reference, accountType: AccountType.REVENUE, debit: 0, credit: cardAmount },
+    ] })
   },
 
   /**
@@ -472,7 +457,7 @@ export const paymentService = {
 
       // 정산 생성
       await settlementService.createSettlement(payment.id, tx)
-    })
+    }, paymentTransactionOptions)
   },
 
   /**

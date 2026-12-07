@@ -1,4 +1,4 @@
-import { prisma } from '@/lib/prisma'
+import { paymentTransactionOptions, prisma } from '@/lib/prisma'
 import { PaymentMethodType, PaymentMethodStatus } from '@prisma/client'
 import { requireStripe } from '@/lib/stripe'
 
@@ -40,38 +40,23 @@ export const paymentMethodService = {
     isDefault: boolean = false
   ) {
     const stripe = requireStripe()
-    return await prisma.$transaction(async (tx) => {
-      // Stripe Payment Method 조회
-      const paymentMethod = await stripe.paymentMethods.retrieve(paymentMethodId)
+    const paymentMethod = await stripe.paymentMethods.retrieve(paymentMethodId)
+    if (paymentMethod.type !== 'card') throw new Error('카드 결제 수단만 등록 가능합니다.')
 
-      if (paymentMethod.type !== 'card') {
-        throw new Error('카드 결제 수단만 등록 가능합니다.')
-      }
+    const card = paymentMethod.card
+    if (!card) throw new Error('카드 정보를 찾을 수 없습니다.')
 
-      const card = paymentMethod.card
-      if (!card) {
-        throw new Error('카드 정보를 찾을 수 없습니다.')
-      }
-
-      // Stripe Customer ID 가져오기 또는 생성
-      const stripeCustomerId = await this.getOrCreateStripeCustomer(
-        userId,
-        (await tx.user.findUnique({ where: { id: userId } }))?.email || ''
-      )
-
-      // Payment Method를 Customer에 연결
-      await stripe.paymentMethods.attach(paymentMethodId, {
-        customer: stripeCustomerId
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true } })
+    const stripeCustomerId = await this.getOrCreateStripeCustomer(userId, user.email)
+    await stripe.paymentMethods.attach(paymentMethodId, { customer: stripeCustomerId })
+    if (isDefault) {
+      await stripe.customers.update(stripeCustomerId, {
+        invoice_settings: { default_payment_method: paymentMethodId },
       })
+    }
 
-      // 기본 결제 수단으로 설정하는 경우
+    return await prisma.$transaction(async (tx) => {
       if (isDefault) {
-        await stripe.customers.update(stripeCustomerId, {
-          invoice_settings: {
-            default_payment_method: paymentMethodId
-          }
-        })
-
         // 다른 카드들의 isDefault 해제
         await tx.paymentMethod.updateMany({
           where: {
@@ -101,7 +86,7 @@ export const paymentMethodService = {
       })
 
       return savedMethod
-    })
+    }, paymentTransactionOptions)
   },
 
   /**
@@ -141,7 +126,7 @@ export const paymentMethodService = {
       })
 
       return savedMethod
-    })
+    }, paymentTransactionOptions)
   },
 
   /**
@@ -164,28 +149,16 @@ export const paymentMethodService = {
    * 기본 결제 수단 설정
    */
   async setDefaultPaymentMethod(userId: string, paymentMethodId: string) {
-    return await prisma.$transaction(async (tx) => {
-      // 결제 수단 소유 확인
-      const method = await tx.paymentMethod.findFirst({
-        where: {
-          id: paymentMethodId,
-          userId
-        }
+    const method = await prisma.paymentMethod.findFirst({ where: { id: paymentMethodId, userId } })
+    if (!method) throw new Error('결제 수단을 찾을 수 없습니다.')
+
+    if (method.type === PaymentMethodType.CARD && method.provider && method.providerMethodId) {
+      await requireStripe().customers.update(method.provider, {
+        invoice_settings: { default_payment_method: method.providerMethodId },
       })
+    }
 
-      if (!method) {
-        throw new Error('결제 수단을 찾을 수 없습니다.')
-      }
-
-      // Stripe 카드인 경우 Stripe Customer 업데이트
-      if (method.type === PaymentMethodType.CARD && method.provider && method.providerMethodId) {
-        await requireStripe().customers.update(method.provider, {
-          invoice_settings: {
-            default_payment_method: method.providerMethodId
-          }
-        })
-      }
-
+    return await prisma.$transaction(async (tx) => {
       // 같은 타입의 다른 결제 수단들의 isDefault 해제
       await tx.paymentMethod.updateMany({
         where: {
@@ -200,52 +173,34 @@ export const paymentMethodService = {
 
       // 해당 결제 수단을 기본으로 설정
       const updatedMethod = await tx.paymentMethod.update({
-        where: { id: paymentMethodId },
+        where: { id: paymentMethodId, userId, status: method.status },
         data: {
           isDefault: true
         }
       })
 
       return updatedMethod
-    })
+    }, paymentTransactionOptions)
   },
 
   /**
    * 결제 수단 삭제 (비활성화)
    */
   async deletePaymentMethod(userId: string, paymentMethodId: string) {
-    return await prisma.$transaction(async (tx) => {
-      // 결제 수단 소유 확인
-      const method = await tx.paymentMethod.findFirst({
-        where: {
-          id: paymentMethodId,
-          userId
-        }
-      })
+    const method = await prisma.paymentMethod.findFirst({ where: { id: paymentMethodId, userId } })
+    if (!method) throw new Error('결제 수단을 찾을 수 없습니다.')
 
-      if (!method) {
-        throw new Error('결제 수단을 찾을 수 없습니다.')
+    if (method.type === PaymentMethodType.CARD && method.provider && method.providerMethodId) {
+      try {
+        await requireStripe().paymentMethods.detach(method.providerMethodId)
+      } catch (error) {
+        console.error('Stripe Payment Method 분리 오류:', error)
       }
+    }
 
-      // Stripe 카드인 경우 Stripe에서 분리
-      if (method.type === PaymentMethodType.CARD && method.provider && method.providerMethodId) {
-        try {
-          await requireStripe().paymentMethods.detach(method.providerMethodId)
-        } catch (error) {
-          console.error('Stripe Payment Method 분리 오류:', error)
-          // 오류가 발생해도 DB 업데이트는 진행
-        }
-      }
-
-      // 결제 수단 비활성화
-      const updatedMethod = await tx.paymentMethod.update({
-        where: { id: paymentMethodId },
-        data: {
-          status: PaymentMethodStatus.INACTIVE
-        }
-      })
-
-      return updatedMethod
+    return prisma.paymentMethod.update({
+      where: { id: paymentMethodId, userId },
+      data: { status: PaymentMethodStatus.INACTIVE },
     })
   }
 }
