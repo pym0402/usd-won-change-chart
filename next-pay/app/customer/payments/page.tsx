@@ -1,12 +1,12 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { usePortalQuery } from '@/app/_portal/use-portal-query'
 import { ChevronDown, CircleAlert, CircleCheck, CircleX, Clock, CreditCard, Gift, List, ReceiptText } from 'lucide-react'
 import { Toast } from '@/components/ui/toast'
 import { Button } from '@/components/ui/button'
 import { Confetti } from '@/components/ui/confetti'
-import { StripePaymentModal, authenticateSavedCard } from '@/components/ui/stripe-payment-modal'
+import { StripePaymentModal, authenticateSavedCard, loadCardCheckout } from '@/components/ui/stripe-payment-modal'
 import { formatUsdc, maxStablecoinPoints, stablecoinBaseRate, stablecoinCoveredWon } from '@/lib/stablecoin'
 import { StablecoinRateCard, useStablecoinRate } from '../stablecoin-rate'
 import styles from '../customer.module.css'
@@ -70,10 +70,7 @@ export default function PaymentsPage() {
   const [loading, setLoading] = useState(false)
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null)
   const [showConfetti, setShowConfetti] = useState(false)
-  const [stripeModalOpen, setStripeModalOpen] = useState(false)
-  const [clientSecret, setClientSecret] = useState('')
-  const [currentPaymentId, setCurrentPaymentId] = useState('')
-  const [checkoutCardAmount, setCheckoutCardAmount] = useState(0)
+  const [checkout, setCheckout] = useState<{ paymentId: string; clientSecret: string; amount: number; returnUrl: string } | null>(null)
   const [recentPaymentResult, setRecentPaymentResult] = useState<Payment | null>(null)
   const [currentWalletBalance, setCurrentWalletBalance] = useState<number | null>(null)
 
@@ -96,12 +93,6 @@ export default function PaymentsPage() {
   const selectedCard = paymentMethods.find((method) => method.id === selectedPaymentMethod)
   const cardLabel = selectedCard ? "등록 카드 •••• " + (selectedCard.last4 ?? "") : "새 카드 (Stripe)"
 
-  useEffect(() => {
-    fetchPaymentMethods()
-    fetchPayments()
-    fetchWalletBalance()
-  }, [])
-
   const fetchPaymentMethods = async () => {
     try {
       const response = await fetch('/api/payment-methods')
@@ -114,7 +105,7 @@ export default function PaymentsPage() {
     }
   }
 
-  const fetchPayments = async () => {
+  const fetchPayments = useCallback(async () => {
     try {
       const response = await fetch('/api/payments?scope=customer')
       if (response.ok) {
@@ -124,9 +115,9 @@ export default function PaymentsPage() {
     } catch (err) {
       console.error('결제 내역 조회 오류:', err)
     }
-  }
+  }, [])
 
-  const fetchWalletBalance = async () => {
+  const fetchWalletBalance = useCallback(async () => {
     try {
       const response = await fetch('/api/wallet')
       if (response.ok) {
@@ -136,7 +127,7 @@ export default function PaymentsPage() {
     } catch (err) {
       console.error('지갑 잔액 조회 오류:', err)
     }
-  }
+  }, [])
 
   const handleCreatePaymentIntent = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -154,6 +145,8 @@ export default function PaymentsPage() {
         setToast({ message: '현재 시세에서 결제에 사용할 수 있는 포인트를 확인해 주세요.', type: 'error' })
         return
       }
+
+      if (cardAmount > 0) await loadCardCheckout()
 
       const response = await fetch('/api/payments/create-intent', {
         method: 'POST',
@@ -177,10 +170,10 @@ export default function PaymentsPage() {
           return
         }
         if (data.clientSecret && !selectedPaymentMethod) {
-          setClientSecret(data.clientSecret)
-          setCurrentPaymentId(data.payment.id)
-          setCheckoutCardAmount(data.payment.cardAmount)
-          setStripeModalOpen(true)
+          const returnUrl = new URL('/customer/payments', window.location.origin)
+          returnUrl.searchParams.set('stripeReturn', data.payment.id)
+          setCheckout({ paymentId: data.payment.id, clientSecret: data.clientSecret,
+            amount: data.payment.cardAmount, returnUrl: returnUrl.href })
           fetchWalletBalance()
           fetchPayments()
         } else {
@@ -191,8 +184,8 @@ export default function PaymentsPage() {
         if (response.status === 409) await refreshRate()
         setToast({ message: data.error || 'Payment Intent 생성 중 오류가 발생했습니다.', type: 'error' })
       }
-    } catch (err) {
-      setToast({ message: 'Payment Intent 생성 중 오류가 발생했습니다.', type: 'error' })
+    } catch (error) {
+      setToast({ message: error instanceof Error ? error.message : '결제를 시작하지 못했습니다.', type: 'error' })
     } finally {
       setLoading(false)
     }
@@ -203,7 +196,7 @@ export default function PaymentsPage() {
     return Math.floor(amt * 0.01)
   }
 
-  const handleConfirmPayment = async (paymentId: string) => {
+  const handleConfirmPayment = useCallback(async (paymentId: string) => {
     setLoading(true)
     async function confirmOnServer(): Promise<Payment> {
       const response = await fetch('/api/payments/confirm', {
@@ -241,7 +234,22 @@ export default function PaymentsPage() {
       fetchPayments()
       setLoading(false)
     }
-  }
+  }, [fetchPayments, fetchWalletBalance])
+
+  useEffect(() => {
+    void fetchPaymentMethods()
+    void fetchPayments()
+    void fetchWalletBalance()
+    const url = new URL(window.location.href)
+    const paymentId = url.searchParams.get('stripeReturn')
+    if (!paymentId) return
+
+    for (const key of ['stripeReturn', 'payment_intent', 'payment_intent_client_secret', 'redirect_status']) {
+      url.searchParams.delete(key)
+    }
+    window.history.replaceState(null, '', url.pathname + url.search + url.hash)
+    void handleConfirmPayment(paymentId)
+  }, [fetchPayments, fetchWalletBalance, handleConfirmPayment])
 
   const handleCancelPayment = async (paymentId: string, confirmCancellation = true) => {
     if (confirmCancellation && !confirm('정말 이 결제를 취소하시겠습니까?')) {
@@ -269,13 +277,15 @@ export default function PaymentsPage() {
   }
 
   const closeStripeCheckout = () => {
-    setStripeModalOpen(false)
-    if (currentPaymentId) void handleCancelPayment(currentPaymentId, false)
+    if (!checkout) return
+    void handleCancelPayment(checkout.paymentId, false)
+    setCheckout(null)
   }
 
   const handleStripePaymentSuccess = () => {
-    setStripeModalOpen(false)
-    if (currentPaymentId) void handleConfirmPayment(currentPaymentId)
+    if (!checkout) return
+    void handleConfirmPayment(checkout.paymentId)
+    setCheckout(null)
   }
 
   return (
@@ -298,7 +308,7 @@ export default function PaymentsPage() {
 
       {rate ? (
         <StablecoinRateCard rate={rate} balance={currentWalletBalance}
-          benefit={Math.max(0, coinWon - points)} disabled={loading || stripeModalOpen} onRateChange={applyRate} />
+          benefit={Math.max(0, coinWon - points)} disabled={loading || !!checkout} onRateChange={applyRate} />
       ) : (
         <p className={styles.formHint}>USDC 시세를 불러오는 중… <button type="button" className={styles.retry}
           onClick={() => void refreshRate()}>다시 조회</button></p>
@@ -400,7 +410,7 @@ export default function PaymentsPage() {
               <div><dt>결제수단 청구액 <span>{cardLabel}</span></dt><dd>{cardAmount.toLocaleString()}원</dd></div>
             </dl>
 
-            <Button type="submit" loading={loading} disabled={merchants.length === 0 || stripeModalOpen} className={styles.primary}>
+            <Button type="submit" loading={loading} disabled={merchants.length === 0 || !!checkout} className={styles.primary}>
               {loading ? '생성 중...' : '결제하기'}
             </Button>
           </form>
@@ -476,11 +486,11 @@ export default function PaymentsPage() {
                 {(payment.status === 'PENDING' || payment.status === 'CONFIRMED') && (
                   <div className={styles.rowActions}>
                     {payment.status === 'PENDING' && (
-                      <Button variant="secondary" size="sm" className={styles.action} onClick={() => handleConfirmPayment(payment.id)}>
-                        승인
+                      <Button variant="secondary" size="sm" className={styles.action} disabled={loading || !!checkout} onClick={() => handleConfirmPayment(payment.id)}>
+                        승인 확인
                       </Button>
                     )}
-                    <Button variant="danger" size="sm" className={`${styles.action} ${styles.danger}`} onClick={() => handleCancelPayment(payment.id)}>
+                    <Button variant="danger" size="sm" className={`${styles.action} ${styles.danger}`} disabled={loading || !!checkout} onClick={() => handleCancelPayment(payment.id)}>
                       취소
                     </Button>
                   </div>
@@ -493,16 +503,16 @@ export default function PaymentsPage() {
         )}
       </section>
 
-      <div className={styles.checkout}>
+      {checkout && <div className={styles.checkout}>
         <StripePaymentModal
-          isOpen={stripeModalOpen}
+          isOpen
           onClose={closeStripeCheckout}
-          clientSecret={clientSecret}
-          amount={checkoutCardAmount}
+          clientSecret={checkout.clientSecret}
+          returnUrl={checkout.returnUrl}
+          amount={checkout.amount}
           onSuccess={handleStripePaymentSuccess}
-          onError={(error) => setToast({ message: error, type: 'error' })}
         />
-      </div>
+      </div>}
     </div>
   )
 }

@@ -1,18 +1,30 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { loadStripe } from '@stripe/stripe-js'
-import { Elements, CardElement, useStripe, useElements } from '@stripe/react-stripe-js'
+import { Elements, PaymentElement, useStripe, useElements } from '@stripe/react-stripe-js'
 import { Dialog } from './dialog'
 import { Button } from './button'
 import { CreditCard, Lock } from 'lucide-react'
 
-const stripePublishableKey = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
-const stripePromise = stripePublishableKey ? loadStripe(stripePublishableKey) : Promise.resolve(null)
+const stripePublishableKey = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.trim()
+let stripePromise: ReturnType<typeof loadStripe> | undefined
+
+export async function loadCardCheckout() {
+  if (!stripePublishableKey) throw new Error('카드 결제 서비스가 설정되지 않았습니다. 포인트 결제는 이용할 수 있습니다.')
+  stripePromise ??= loadStripe(stripePublishableKey)
+  try {
+    const stripe = await stripePromise
+    if (stripe) return stripe
+  } catch {
+    // A later attempt can retry a failed Stripe.js load.
+  }
+  stripePromise = undefined
+  throw new Error('Stripe 결제창을 불러오지 못했습니다. 네트워크 연결을 확인한 뒤 다시 시도해 주세요.')
+}
 
 export async function authenticateSavedCard(clientSecret: string) {
-  const stripe = await stripePromise
-  if (!stripe) throw new Error('카드 인증을 불러오지 못했습니다.')
+  const stripe = await loadCardCheckout()
   const result = await stripe.handleNextAction({ clientSecret })
   if (result.error) throw new Error(result.error.message || '카드 인증에 실패했습니다.')
 }
@@ -21,50 +33,45 @@ interface StripePaymentModalProps {
   isOpen: boolean
   onClose: () => void
   clientSecret: string
+  returnUrl: string
   amount: number
   onSuccess: () => void
-  onError: (error: string) => void
 }
 
-function PaymentForm({ clientSecret, amount, onSuccess, onError }: { clientSecret: string; amount: number; onSuccess: () => void; onError: (error: string) => void }) {
+function PaymentForm({ returnUrl, amount, onSuccess, loading, setLoading }: {
+  returnUrl: string
+  amount: number
+  onSuccess: () => void
+  loading: boolean
+  setLoading: (loading: boolean) => void
+}) {
   const stripe = useStripe()
   const elements = useElements()
-  const [loading, setLoading] = useState(false)
+  const [ready, setReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!stripe || !elements || !ready || loading) return
     setLoading(true)
     setError(null)
 
-    if (!stripe || !elements) {
-      setError('Stripe가 로드되지 않았습니다.')
+    try {
+      const result = await stripe.confirmPayment({
+        elements,
+        confirmParams: { return_url: returnUrl },
+        redirect: 'if_required',
+      })
+      if (result.error) {
+        setError(result.error.message || '카드 승인에 실패했습니다.')
+      } else {
+        onSuccess()
+      }
+    } catch {
+      setError('Stripe 승인 응답을 받지 못했습니다. 다시 시도하기 전에 결제 상태를 확인해 주세요.')
+    } finally {
       setLoading(false)
-      return
     }
-
-    const cardElement = elements.getElement(CardElement)
-
-    if (!cardElement) {
-      setError('카드 요소를 찾을 수 없습니다.')
-      setLoading(false)
-      return
-    }
-
-    const { error, paymentIntent } = await stripe.confirmCardPayment(clientSecret, {
-      payment_method: {
-        card: cardElement,
-      },
-    })
-
-    if (error) {
-      setError(error.message || '결제에 실패했습니다.')
-      onError(error.message || '결제에 실패했습니다.')
-    } else if (paymentIntent?.status === 'succeeded') {
-      onSuccess()
-    }
-
-    setLoading(false)
   }
 
   return (
@@ -72,27 +79,15 @@ function PaymentForm({ clientSecret, amount, onSuccess, onError }: { clientSecre
       <div className="space-y-2">
         <label className="block text-sm font-medium text-gray-700">카드 정보</label>
         <div className="p-4 border border-gray-200 rounded-lg bg-gray-50">
-          <CardElement
-            options={{
-              style: {
-                base: {
-                  fontSize: '16px',
-                  color: '#424770',
-                  '::placeholder': {
-                    color: '#aab7c4',
-                  },
-                },
-                invalid: {
-                  color: '#9e2147',
-                },
-              },
-            }}
+          <PaymentElement
+            onReady={() => setReady(true)}
+            onLoadError={() => setError('카드 입력란을 불러오지 못했습니다. 결제창을 닫고 다시 시도해 주세요.')}
           />
         </div>
       </div>
 
       {error && (
-        <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-600">
+        <div role="alert" className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-600">
           {error}
         </div>
       )}
@@ -108,7 +103,7 @@ function PaymentForm({ clientSecret, amount, onSuccess, onError }: { clientSecre
       <Button
         type="submit"
         loading={loading}
-        disabled={!stripe || !elements}
+        disabled={!stripe || !elements || !ready}
         className="w-full"
       >
         {loading ? '결제 처리 중...' : `${amount.toLocaleString()}원 결제하기`}
@@ -117,7 +112,8 @@ function PaymentForm({ clientSecret, amount, onSuccess, onError }: { clientSecre
   )
 }
 
-export function StripePaymentModal({ isOpen, onClose, clientSecret, amount, onSuccess, onError }: StripePaymentModalProps) {
+export function StripePaymentModal({ isOpen, onClose, clientSecret, returnUrl, amount, onSuccess }: StripePaymentModalProps) {
+  const [loading, setLoading] = useState(false)
   const options = {
     clientSecret,
     appearance: {
@@ -129,7 +125,7 @@ export function StripePaymentModal({ isOpen, onClose, clientSecret, amount, onSu
   }
 
   return (
-    <Dialog isOpen={isOpen} onClose={onClose} title="결제하기">
+    <Dialog isOpen={isOpen} onClose={() => { if (!loading) onClose() }} title="카드 결제하기">
       <div className="space-y-4">
         <div className="flex items-center space-x-3 p-4 bg-blue-50 rounded-lg">
           <CreditCard className="w-5 h-5 text-blue-600" />
@@ -140,12 +136,13 @@ export function StripePaymentModal({ isOpen, onClose, clientSecret, amount, onSu
         </div>
 
         {clientSecret ? (
-          <Elements stripe={stripePromise} options={options}>
+          <Elements stripe={stripePromise ?? null} options={options}>
             <PaymentForm
-              clientSecret={clientSecret}
+              returnUrl={returnUrl}
               amount={amount}
               onSuccess={onSuccess}
-              onError={onError}
+              loading={loading}
+              setLoading={setLoading}
             />
           </Elements>
         ) : (

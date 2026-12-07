@@ -119,8 +119,8 @@ export const paymentService = {
 
     if (cardAmount > 0) {
       const stripe = requireStripe()
-      if (!savedCard && !process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.trim()) {
-        throw new StripeUnavailableError('새 카드 결제가 설정되지 않았습니다. 포인트 결제는 이용할 수 있습니다.')
+      if (!process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.trim()) {
+        throw new StripeUnavailableError('카드 결제가 설정되지 않았습니다. 포인트 결제는 이용할 수 있습니다.')
       }
 
       stripePaymentIntent = await stripe.paymentIntents.create(
@@ -422,6 +422,12 @@ export const paymentService = {
       if (!payment) {
         console.error('Payment 레코드를 찾을 수 없습니다.')
         return
+      }
+
+      if (paymentIntent.status !== 'succeeded' || paymentIntent.currency !== 'krw' ||
+          paymentIntent.amount_received !== payment.cardAmount || payment.cardAmount <= 0 ||
+          merchantId !== payment.merchantId || customerId !== payment.customerId) {
+        throw new Error('Stripe 승인 정보가 결제 주문과 일치하지 않습니다.')
       }
 
       // 결제 상태 업데이트
