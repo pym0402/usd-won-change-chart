@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { authorize } from '@/lib/authorize'
+import { csvDownloadResponse } from '@/lib/csv'
 import { prisma } from '@/lib/prisma'
 
 export async function GET(request: Request) {
@@ -56,16 +57,7 @@ export async function GET(request: Request) {
       ].map(escapeCsv).join(','))
     ].join('\n')
 
-    // UTF-8 BOM 추가 (한글 깨짐 방지)
-    const bom = '\uFEFF'
-    const csvWithBom = bom + csv
-
-    return new NextResponse(csvWithBom, {
-      headers: {
-        'Content-Type': 'text/csv; charset=utf-8',
-        'Content-Disposition': `attachment; filename="admin-settlements-${Date.now()}.csv"`
-      }
-    })
+    return csvDownloadResponse(csv, `admin-settlements-${Date.now()}.csv`)
   } catch (error) {
     console.error('관리자 CSV 내보내기 오류:', error)
     return NextResponse.json(

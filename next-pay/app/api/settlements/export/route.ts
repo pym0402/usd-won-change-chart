@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { authorize } from '@/lib/authorize'
+import { csvDownloadResponse } from '@/lib/csv'
 
 export async function GET(request: Request) {
   try {
@@ -53,12 +54,7 @@ export async function GET(request: Request) {
       ].join(','))
     ].join('\n')
 
-    return new NextResponse(csv, {
-      headers: {
-        'Content-Type': 'text/csv; charset=utf-8',
-        'Content-Disposition': `attachment; filename="settlements-${Date.now()}.csv"`
-      }
-    })
+    return csvDownloadResponse(csv, `settlements-${Date.now()}.csv`)
   } catch (error) {
     console.error('CSV 내보내기 오류:', error)
     return NextResponse.json(
