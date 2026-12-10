@@ -128,7 +128,6 @@ export const paymentService = {
           amount: cardAmount,
           currency: 'krw',
           allowed_payment_method_types: ['card'],
-          automatic_payment_methods: { enabled: true, allow_redirects: 'never' },
           ...(savedCard?.provider && savedCard.providerMethodId && {
             customer: savedCard.provider,
             payment_method: savedCard.providerMethodId,
