@@ -1,11 +1,13 @@
 'use client'
 
 import { useState } from 'react'
-import { Send, Gift } from 'lucide-react'
+import { Check, Send, Gift } from 'lucide-react'
 import { Dialog } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Toast } from '@/components/ui/toast'
 import { Confetti } from '@/components/ui/confetti'
+import dialogStyles from '@/components/ui/portal-dialog.module.css'
+import homeStyles from '@/app/home.module.css'
 import styles from '../customer.module.css'
 
 export default function TransferPage() {
@@ -112,15 +114,17 @@ export default function TransferPage() {
           </ul>
         </aside>
       </div>
-      <div className={styles.checkout}>
-        <Dialog isOpen={showSuccess} onClose={handleCloseSuccess} title="송금 완료" size="sm">
-          <div className={styles.dialogBody}>
-            <span className={`${styles.rowIcon} ${styles.mint}`}><Send size={22} aria-hidden="true" /></span>
-            <p><strong>{successData?.recipientName}</strong>님에게 포인트를 보냈습니다.</p>
-            <Button onClick={handleCloseSuccess} className={styles.primary}>확인</Button>
-          </div>
-        </Dialog>
-      </div>
+      <Dialog isOpen={showSuccess} onClose={handleCloseSuccess} title="송금 결과" size="sm"
+        className={`${dialogStyles.dialog} ${styles.transferDialog}`}>
+        <p className={styles.transferStatus}><Check size={18} aria-hidden="true" /> 송금 완료</p>
+        {successData && (
+          <dl className={styles.transferSummary}>
+            <dt>받는 사람</dt>
+            <dd>{successData.recipientName}</dd>
+          </dl>
+        )}
+        <button type="button" onClick={handleCloseSuccess} className={homeStyles.primary}>확인</button>
+      </Dialog>
     </div>
   )
 }

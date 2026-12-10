@@ -7,6 +7,7 @@ import { Dialog } from './dialog'
 import { Button } from './button'
 import { CreditCard, Lock } from 'lucide-react'
 import homeStyles from '@/app/home.module.css'
+import dialogStyles from './portal-dialog.module.css'
 import styles from './stripe-payment-modal.module.css'
 
 const stripePublishableKey = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.trim()
@@ -144,7 +145,7 @@ export function StripePaymentModal({ isOpen, onClose, clientSecret, returnUrl, a
   const close = () => { if (!loading) onClose() }
 
   return (
-    <Dialog isOpen={isOpen} onClose={close} title="카드 결제하기" className={styles.dialog}>
+    <Dialog isOpen={isOpen} onClose={close} title="카드 결제하기" className={dialogStyles.dialog}>
       <div className={styles.summary}>
         <div className={styles.summaryAmount}>
           <p>카드 청구액</p>
