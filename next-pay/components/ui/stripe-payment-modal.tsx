@@ -1,11 +1,13 @@
 'use client'
 
 import { useState } from 'react'
-import { loadStripe } from '@stripe/stripe-js'
+import { loadStripe, type Appearance } from '@stripe/stripe-js'
 import { Elements, PaymentElement, useStripe, useElements } from '@stripe/react-stripe-js'
 import { Dialog } from './dialog'
 import { Button } from './button'
 import { CreditCard, Lock } from 'lucide-react'
+import homeStyles from '@/app/home.module.css'
+import styles from './stripe-payment-modal.module.css'
 
 const stripePublishableKey = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.trim()
 let stripePromise: ReturnType<typeof loadStripe> | undefined
@@ -38,9 +40,35 @@ interface StripePaymentModalProps {
   onSuccess: () => void
 }
 
-function PaymentForm({ returnUrl, amount, onSuccess, loading, setLoading }: {
+const appearance: Appearance = {
+  theme: 'stripe',
+  variables: {
+    colorPrimary: '#2059da',
+    colorBackground: '#ffffff',
+    colorText: '#15243d',
+    colorTextSecondary: '#4e5f77',
+    colorTextPlaceholder: '#64748b',
+    colorDanger: '#a62d43',
+    fontFamily: 'Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif',
+    fontSizeBase: '16px',
+    spacingUnit: '4px',
+    borderRadius: '12px',
+    focusBoxShadow: '0 0 0 3px rgba(32, 89, 218, 0.20)',
+  },
+  rules: {
+    '.Input': { border: '1px solid #dce3ef', boxShadow: 'none' },
+    '.Input:focus': { borderColor: '#2059da', boxShadow: 'var(--focusBoxShadow)' },
+    '.Input--invalid': { borderColor: '#a62d43' },
+    '.Label': { color: '#15243d', fontWeight: '600' },
+    '.Tab': { border: '1px solid #dce3ef', boxShadow: 'none' },
+    '.Tab--selected': { backgroundColor: '#edf3ff', borderColor: '#2059da', boxShadow: 'none' },
+  },
+}
+
+function PaymentForm({ returnUrl, amount, onClose, onSuccess, loading, setLoading }: {
   returnUrl: string
   amount: number
+  onClose: () => void
   onSuccess: () => void
   loading: boolean
   setLoading: (loading: boolean) => void
@@ -75,82 +103,70 @@ function PaymentForm({ returnUrl, amount, onSuccess, loading, setLoading }: {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
-      <div className="space-y-2">
-        <label className="block text-sm font-medium text-gray-700">카드 정보</label>
-        <div className="p-4 border border-gray-200 rounded-lg bg-gray-50">
+    <form onSubmit={handleSubmit} className={styles.form}>
+      <section className={styles.cardFields} aria-labelledby="stripe-card-fields">
+        <h4 id="stripe-card-fields">카드 정보</h4>
+        <div className={styles.element}>
           <PaymentElement
             onReady={() => setReady(true)}
             onLoadError={() => setError('카드 입력란을 불러오지 못했습니다. 결제창을 닫고 다시 시도해 주세요.')}
           />
         </div>
-      </div>
+      </section>
 
       {error && (
-        <div role="alert" className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-600">
+        <div role="alert" className={styles.error}>
           {error}
         </div>
       )}
 
-      <div className="flex items-center justify-between text-sm text-gray-600">
-        <div className="flex items-center space-x-2">
-          <Lock className="w-4 h-4" />
-          <span>안전한 결제</span>
-        </div>
-        <span className="font-semibold">{amount.toLocaleString()}원</span>
+      <p className={styles.secure}><Lock size={15} aria-hidden="true" /> Stripe 보안 결제</p>
+      <div className={styles.actions}>
+        <button type="button" className={homeStyles.secondary} onClick={onClose} disabled={loading}>
+          취소
+        </button>
+        <Button
+          type="submit"
+          loading={loading}
+          disabled={!stripe || !elements || !ready}
+          className={homeStyles.primary}
+        >
+          {loading ? '결제 처리 중...' : `${amount.toLocaleString()}원 결제하기`}
+        </Button>
       </div>
-
-      <Button
-        type="submit"
-        loading={loading}
-        disabled={!stripe || !elements || !ready}
-        className="w-full"
-      >
-        {loading ? '결제 처리 중...' : `${amount.toLocaleString()}원 결제하기`}
-      </Button>
     </form>
   )
 }
 
 export function StripePaymentModal({ isOpen, onClose, clientSecret, returnUrl, amount, onSuccess }: StripePaymentModalProps) {
   const [loading, setLoading] = useState(false)
-  const options = {
-    clientSecret,
-    appearance: {
-      theme: 'stripe' as const,
-      variables: {
-        colorPrimary: '#3b82f6',
-      },
-    },
-  }
+  const options = { clientSecret, appearance }
+  const close = () => { if (!loading) onClose() }
 
   return (
-    <Dialog isOpen={isOpen} onClose={() => { if (!loading) onClose() }} title="카드 결제하기">
-      <div className="space-y-4">
-        <div className="flex items-center space-x-3 p-4 bg-blue-50 rounded-lg">
-          <CreditCard className="w-5 h-5 text-blue-600" />
-          <div>
-            <p className="text-sm font-medium text-gray-900">결제 금액</p>
-            <p className="text-lg font-bold text-blue-600">{amount.toLocaleString()}원</p>
-          </div>
+    <Dialog isOpen={isOpen} onClose={close} title="카드 결제하기" className={styles.dialog}>
+      <div className={styles.summary}>
+        <div className={styles.summaryAmount}>
+          <p>카드 청구액</p>
+          <strong>{amount.toLocaleString()}원</strong>
         </div>
-
-        {clientSecret ? (
-          <Elements stripe={stripePromise ?? null} options={options}>
-            <PaymentForm
-              returnUrl={returnUrl}
-              amount={amount}
-              onSuccess={onSuccess}
-              loading={loading}
-              setLoading={setLoading}
-            />
-          </Elements>
-        ) : (
-          <div className="text-center py-8 text-gray-500">
-            결제 정보를 불러오는 중...
-          </div>
-        )}
+        <span className={styles.method}><CreditCard size={16} aria-hidden="true" /> 새 카드</span>
       </div>
+
+      {clientSecret ? (
+        <Elements stripe={stripePromise ?? null} options={options}>
+          <PaymentForm
+            returnUrl={returnUrl}
+            amount={amount}
+            onClose={close}
+            onSuccess={onSuccess}
+            loading={loading}
+            setLoading={setLoading}
+          />
+        </Elements>
+      ) : (
+        <p className={styles.loading} role="status">결제 정보를 불러오는 중...</p>
+      )}
     </Dialog>
   )
 }

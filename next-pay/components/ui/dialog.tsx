@@ -10,9 +10,10 @@ interface DialogProps {
   title?: string
   children: React.ReactNode
   size?: 'sm' | 'md' | 'lg' | 'xl'
+  className?: string
 }
 
-export function Dialog({ isOpen, onClose, title, children, size = 'md' }: DialogProps) {
+export function Dialog({ isOpen, onClose, title, children, size = 'md', className }: DialogProps) {
   const [mounted, setMounted] = useState(false)
 
   useEffect(() => {
@@ -43,21 +44,28 @@ export function Dialog({ isOpen, onClose, title, children, size = 'md' }: Dialog
   return (
     <>
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center">
+        <div className={cn('fixed inset-0 z-50 flex items-center justify-center', className)}>
           <div
+            data-slot="dialog-backdrop"
             className="fixed inset-0 bg-black/50 backdrop-blur-sm transition-opacity"
             onClick={onClose}
           />
           <div
+            data-slot="dialog-panel"
+            role="dialog"
+            aria-label={title}
             className={cn(
               'relative bg-white rounded-xl shadow-2xl w-full mx-4 transform transition-all',
               sizeClasses[size]
             )}
           >
             {title && (
-              <div className="flex items-center justify-between p-6 border-b border-gray-100">
+              <div data-slot="dialog-header" className="flex items-center justify-between p-6 border-b border-gray-100">
                 <h3 className="text-xl font-semibold text-gray-900">{title}</h3>
                 <button
+                  type="button"
+                  aria-label="닫기"
+                  data-slot="dialog-close"
                   onClick={onClose}
                   className="text-gray-400 hover:text-gray-600 transition-colors"
                 >
@@ -65,7 +73,7 @@ export function Dialog({ isOpen, onClose, title, children, size = 'md' }: Dialog
                 </button>
               </div>
             )}
-            <div className="p-6">{children}</div>
+            <div data-slot="dialog-body" className="p-6">{children}</div>
           </div>
         </div>
       )}

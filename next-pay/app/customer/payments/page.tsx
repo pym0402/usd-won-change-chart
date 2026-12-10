@@ -503,7 +503,7 @@ export default function PaymentsPage() {
         )}
       </section>
 
-      {checkout && <div className={styles.checkout}>
+      {checkout && (
         <StripePaymentModal
           isOpen
           onClose={closeStripeCheckout}
@@ -512,7 +512,7 @@ export default function PaymentsPage() {
           amount={checkout.amount}
           onSuccess={handleStripePaymentSuccess}
         />
-      </div>}
+      )}
     </div>
   )
 }
